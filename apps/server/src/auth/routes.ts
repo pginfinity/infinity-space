@@ -11,6 +11,7 @@ import { linkMail, mailConfigured, outbox, sendMail } from "./mail.ts";
  * - AUTH_REQUIRED=true liga o login (em desenvolvimento fica desligado e vale o atalho ?nome=);
  * - PUBLIC_URL: endereço do app (ex.: https://space.ai-infinity.io), usado nos links e no cookie seguro;
  * - ADMIN_EMAILS: quem administra (convida e remove pessoas), separado por vírgula;
+ * - MEGAFONE_EMAILS: quem usa o megafone, separado por vírgula (vazia: todo admin);
  * - ALLOWED_DOMAINS: domínios que entram sem convite (opcional);
  * - SMTP_* e MAIL_FROM: envio dos e-mails (ver mail.ts).
  */
@@ -137,7 +138,7 @@ export function authRoutes(accounts: Accounts, events: AuthEvents): Hono {
     const email = sessionEmail(c);
     if (!email) return c.json({ error: "sessao" }, 401);
     const u = accounts.user(email)!;
-    return c.json({ email, name: u.name, look: u.look ?? null, role: accounts.roleOf(email) });
+    return c.json({ email, name: u.name, look: u.look ?? null, role: accounts.roleOf(email), megafone: accounts.canMegafone(email) });
   });
 
   app.patch("/me", async (c) => {
@@ -148,7 +149,7 @@ export function authRoutes(accounts: Accounts, events: AuthEvents): Hono {
     if (typeof body.name === "string" && body.name.trim()) patch.name = cleanName(body.name);
     if (body.look) patch.look = cleanLook(body.look);
     const u = accounts.updateProfile(email, patch)!;
-    return c.json({ email, name: u.name, look: u.look ?? null, role: accounts.roleOf(email) });
+    return c.json({ email, name: u.name, look: u.look ?? null, role: accounts.roleOf(email), megafone: accounts.canMegafone(email) });
   });
 
   app.post("/auth/sair", (c) => {

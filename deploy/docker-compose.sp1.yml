@@ -21,6 +21,8 @@ services:
         format: raw
     environment:
       LIVEKIT_INTERNAL_URL: ws://livekit:7880
+      # Quem usa o megafone (os outros admins não veem o botão). Vazia: todo admin.
+      MEGAFONE_EMAILS: lenilson.silva@iainfinity.com.br,gabriel.fukuoka@iainfinity.com.br
     volumes:
       - dados:/var/lib/infinity/data
       # JSON da conta de serviço do Google (gravações no Drive), se houver; ver docs/infra.md, seção 7.

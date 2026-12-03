@@ -88,6 +88,23 @@ describe("login por convite", () => {
     expect(list.users.map((u) => u.email).sort()).toEqual(["admin@empresa.com", "bruno.lima@empresa.com"]);
   });
 
+  it("megafone: sem MEGAFONE_EMAILS, todo admin; com ela, só quem está na lista", async () => {
+    const { app } = setup();
+    const admin = await login(app, "admin@empresa.com");
+    await post(app, "/admin/convites", { emails: ["bruno.lima@empresa.com"] }, { Cookie: admin });
+    const bruno = await enterWith(app, tokenOf(outbox.at(-1)!.text));
+    const flag = async (cookie: string) => ((await (await app.request("/me", { headers: { Cookie: cookie } })).json()) as { megafone: boolean }).megafone;
+    expect(await flag(admin)).toBe(true);
+    expect(await flag(bruno)).toBe(false);
+    process.env.MEGAFONE_EMAILS = "Bruno.Lima@empresa.com, outra@empresa.com";
+    try {
+      expect(await flag(admin)).toBe(false);
+      expect(await flag(bruno)).toBe(true);
+    } finally {
+      delete process.env.MEGAFONE_EMAILS;
+    }
+  });
+
   it("perfil: nome e visual são limpos e salvos na conta", async () => {
     const { app } = setup();
     const admin = await login(app, "admin@empresa.com");

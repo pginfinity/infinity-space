@@ -110,6 +110,17 @@ export class Accounts {
     return this.user(email)?.role ?? this.invites()[email]?.role ?? "member";
   }
 
+  /** MEGAFONE_EMAILS preenchida restringe o megafone aos e-mails dela? */
+  megafoneRestrito(): boolean {
+    return listEnv("MEGAFONE_EMAILS").length > 0;
+  }
+
+  /** Pode usar o megafone: com MEGAFONE_EMAILS preenchida, só quem está nela (o papel não conta); vazia, todo admin. */
+  canMegafone(email: string): boolean {
+    const list = listEnv("MEGAFONE_EMAILS");
+    return list.length > 0 ? list.includes(email) : this.roleOf(email) === "admin";
+  }
+
   invite(email: string, by: string, role: Role = "member"): void {
     if (this.user(email)) return;
     this.store.set(INVITES, { ...this.invites(), [email]: { email, role, by, at: Date.now() } });

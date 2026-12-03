@@ -26,6 +26,7 @@ export function PeoplePanel() {
   const [volumeOf, setVolumeOf] = useState<string | null>(null);
   const [inviting, setInviting] = useState(false);
   const isAdmin = useAuth((s) => s.me?.role === "admin");
+  const canMegafone = useAuth((s) => s.me?.megafone === true);
   const volumes = useMediaSettings((s) => s.people);
 
   // Atualiza os lugares uma vez por segundo.
@@ -51,7 +52,7 @@ export function PeoplePanel() {
           <p className="mt-0.5 text-xs text-slate">{t("hud.online", { count: list.length })}</p>
         </div>
         <div className="flex items-center gap-1">
-          {(isAdmin || DEV_ADMIN) && (
+          {(canMegafone || DEV_ADMIN) && (
             <button type="button" onClick={openMegafone} className="flex items-center gap-1.5 rounded-lg border border-offwhite/10 px-2.5 py-1.5 text-xs hover:border-orange hover:text-orange">
               <Megaphone className="size-3.5" />
               Megafone

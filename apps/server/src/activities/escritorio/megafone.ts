@@ -1,6 +1,28 @@
 import { MEGAFONE_ID, MEGAFONE_KIND, MEGAFONE_MAX_MS, MEGAFONE_TEXT, escClean, type MegafoneAviso, type MegafoneState } from "@infinity/world";
+import { Accounts } from "../../auth/accounts.ts";
+import type { Store } from "../../store.ts";
+import { mesasAdmin } from "../mesas/admin.ts";
 import type { MesasAdmin } from "../mesas/desks.ts";
 import type { Activity, ActivityHost } from "../types.ts";
+
+/**
+ * Quem pode usar o megafone. Com login: `Accounts.canMegafone` pelo e-mail da conexão (MEGAFONE_EMAILS,
+ * ou todo admin se ela estiver vazia). Sem o e-mail (anfitrião de teste): com a lista, ninguém; sem ela,
+ * a regra das mesas. Sem login (desenvolvimento): a regra das mesas (MESAS_ADMINS e `admin-dev`).
+ */
+export function megafoneAdmin(store: Store, env: NodeJS.ProcessEnv = process.env, emailOf?: (id: string) => string | undefined): { admin: MesasAdmin; devAdmin: boolean } {
+  const base = mesasAdmin(store, env, emailOf);
+  if (env.AUTH_REQUIRED !== "true") return base;
+  const accounts = new Accounts(store);
+  return {
+    devAdmin: false,
+    admin: (id, name) => {
+      const email = emailOf?.(id);
+      if (email) return accounts.canMegafone(email);
+      return !accounts.megafoneRestrito() && base.admin(id, name);
+    },
+  };
+}
 
 export interface MegafoneOpts {
   admin?: MesasAdmin;
@@ -10,7 +32,7 @@ export interface MegafoneOpts {
 }
 
 /**
- * Megafone do gestor (só admin). A sala lê `snapshot().speaker` para dar à voz dessa pessoa o alcance
+ * Megafone do gestor (quem `megafoneAdmin` libera). A sala lê `snapshot().speaker` para dar à voz dessa pessoa o alcance
  * do megafone (room.ts, `updateAudiences`).
  *
  * Operações de admin: `falar` { on } (um por vez; desliga sozinho em 5 min ou quando a pessoa sai) e

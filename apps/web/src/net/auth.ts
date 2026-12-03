@@ -12,6 +12,8 @@ export interface Me {
   name: string;
   look: AvatarLook | null;
   role: "admin" | "member";
+  /** Pode usar o megafone (MEGAFONE_EMAILS no servidor; sem ela, todo admin). */
+  megafone?: boolean;
 }
 
 interface AuthState {

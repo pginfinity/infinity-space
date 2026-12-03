@@ -1,7 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MEGAFONE_MAX_MS, MEGAFONE_TEXT } from "@infinity/world";
+import { Accounts } from "../../auth/accounts.ts";
+import { Store } from "../../store.ts";
 import type { ActivityHost } from "../types.ts";
-import { MegafoneActivity } from "./megafone.ts";
+import { MegafoneActivity, megafoneAdmin } from "./megafone.ts";
 
 interface Sent {
   ev: string;
@@ -76,5 +81,39 @@ describe("megafone", () => {
     dev.handle("a", "admin-dev", { on: true });
     dev.handle("a", "falar", { on: true });
     expect(dev.snapshot().speaker?.name).toBe("Ana");
+  });
+});
+
+describe("quem usa o megafone (com login)", () => {
+  const env = { AUTH_REQUIRED: "true" } as NodeJS.ProcessEnv;
+  const emails: Record<string, string> = { c: "chefe@empresa.com", o: "outra@empresa.com", a: "ana@empresa.com" };
+  const setup = () => {
+    const store = new Store(mkdtempSync(join(tmpdir(), "infinity-megafone-")));
+    const accounts = new Accounts(store);
+    accounts.ensureUser("chefe@empresa.com", "Chefe", "admin");
+    accounts.ensureUser("outra@empresa.com", "Outra Admin", "admin");
+    accounts.ensureUser("ana@empresa.com", "Ana", "member");
+    return megafoneAdmin(store, env, (id) => emails[id]);
+  };
+  afterEach(() => {
+    delete process.env.MEGAFONE_EMAILS;
+  });
+
+  it("sem MEGAFONE_EMAILS, todo admin (e o anfitrião sem e-mail cai para o nome)", () => {
+    const { admin, devAdmin } = setup();
+    expect(devAdmin).toBe(false);
+    expect(admin("c", "Chefe")).toBe(true);
+    expect(admin("o", "Outra Admin")).toBe(true);
+    expect(admin("a", "Ana")).toBe(false);
+    expect(admin("x", "Chefe")).toBe(true);
+  });
+
+  it("com MEGAFONE_EMAILS, só quem está na lista; sem e-mail, ninguém", () => {
+    process.env.MEGAFONE_EMAILS = "Chefe@empresa.com";
+    const { admin } = setup();
+    expect(admin("c", "Chefe")).toBe(true);
+    expect(admin("o", "Outra Admin")).toBe(false);
+    expect(admin("a", "Ana")).toBe(false);
+    expect(admin("x", "Chefe")).toBe(false);
   });
 });

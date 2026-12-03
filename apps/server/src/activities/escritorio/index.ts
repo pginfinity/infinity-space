@@ -7,7 +7,7 @@ import { GreetActivity } from "./greet.ts";
 import { PhotoActivity } from "./photo.ts";
 import { PhotoWallActivity } from "./photowall.ts";
 import { PainelActivity, supremacyFromEnv } from "./painel.ts";
-import { MegafoneActivity } from "./megafone.ts";
+import { MegafoneActivity, megafoneAdmin } from "./megafone.ts";
 import { QuadroActivity } from "./quadro.ts";
 import { mesasAdmin } from "../mesas/admin.ts";
 
@@ -15,7 +15,8 @@ import { mesasAdmin } from "../mesas/admin.ts";
 const create: ActivityFactory = (host) => {
   // A cabine dá a quem saiu na foto o bilhete para o mural de fotos da copa.
   const wall = new PhotoWallActivity(host);
-  const admin = mesasAdmin(host.store, process.env, (id) => host.playerEmail?.(id));
+  const emailOf = (id: string) => host.playerEmail?.(id);
+  const admin = mesasAdmin(host.store, process.env, emailOf);
   return [
     new GongActivity(host),
     new DeployActivity(host),
@@ -25,7 +26,7 @@ const create: ActivityFactory = (host) => {
     new PhotoActivity(host, Date.now, wall),
     wall,
     new PainelActivity(host, { ...admin, supremacy: supremacyFromEnv(process.env) }),
-    new MegafoneActivity(host, admin),
+    new MegafoneActivity(host, megafoneAdmin(host.store, process.env, emailOf)),
     new QuadroActivity(host),
   ];
 };
