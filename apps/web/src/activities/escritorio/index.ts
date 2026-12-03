@@ -11,6 +11,7 @@ import { lobbyPanel } from "./painel.tsx";
 import { megafone } from "./megafone.tsx";
 import { quadro } from "./quadro.tsx";
 import { convite } from "./convite.tsx";
+import { agenteDeploy } from "./agente.tsx";
 
 /** Pacote "escritorio": interações sociais do escritório. */
 registerActivity(gong);
@@ -25,3 +26,4 @@ registerActivity(lobbyPanel);
 registerActivity(megafone);
 registerActivity(quadro);
 registerActivity(convite);
+registerActivity(agenteDeploy);

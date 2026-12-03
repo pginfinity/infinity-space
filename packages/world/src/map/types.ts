@@ -141,6 +141,7 @@ export type ObjectType =
   | "notice-board"
   | "lobby-panel"
   | "photo-wall"
+  | "deploy-agent"
   // auditório
   | "lectern"
   // jogos

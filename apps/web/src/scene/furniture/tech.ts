@@ -285,3 +285,20 @@ export const backdrop: ModelFn = ({ b, color }) => {
     .reverse();
   b.side(paper, poly([...outer, ...inner]), W - 0.24, 0, 0, 0);
 };
+
+/** Base de recarga do agente de deploy. O robô em cima vem da atividade (escritorio/agente.tsx). */
+export const deployAgentPad: ModelFn = ({ b }) => {
+  b.puck(C.graphite, 0.38, 0.06, 0, 0, 0, { bevel: 0.02, seg: 36 });
+  b.puck(T.navyMid, 0.3, 0.025, 0, 0.06, 0, { bevel: 0.01, seg: 36 });
+  // plaquinha na frente e dois pinos de recarga
+  b.box(C.navy, 0.22, 0.035, 0.02, 0, 0.03, 0.372, { r: 0.006 });
+  b.box(lit(C.signal), 0.12, 0.008, 0.005, 0, 0.032, 0.383, { r: 0 });
+  for (const s of [-1, 1]) b.cyl(T.steel, 0.018, 0.03, s * 0.09, 0.095, -0.12, { seg: 10 });
+  // anel de luz que respira
+  b.anim((s) => s.torus(lit("#FFFFFF"), 0.33, 0.011, 0, 0, 0, { rx: Math.PI / 2, seg: 40, tseg: 5 }), {
+    copies: [at(0, 0.066, 0)],
+    tint: (t, seed, _k, out) => {
+      out.set(C.signal).multiplyScalar(0.5 + 0.5 * (0.5 + 0.5 * Math.sin(t * 1.4 + seed * 6)));
+    },
+  });
+};

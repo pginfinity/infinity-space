@@ -15,3 +15,4 @@ export * from "./painel.ts";
 export * from "./megafone.ts";
 export * from "./quadro.ts";
 export * from "./convite.ts";
+export * from "./agente.ts";

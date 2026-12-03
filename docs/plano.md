@@ -21,6 +21,8 @@ Gravação de reuniões (prevista para a V2) entrou na V1 a pedido do time: grav
 
 Painel do time no Átrio (20/11): metas da semana, avisos do gestor, aniversariantes e o que subiu para produção (puxado do Supremacy), com confete quando um cliente sobe.
 
+Agente de deploy no Dev Lab (03/12): o robô do Supremacy na janela norte mostra a fila de produção ao vivo (subindo, na fila, parado numa pergunta, desligado), comemora o que sobe e aparece no minimapa (docs/infra.md, seção 9).
+
 Megafone do gestor (20/11): o admin abre pela lista de pessoas. Desde 03/12, só quem está em `MEGAFONE_EMAILS` (no sp1, Lenilson e Gabriel; vazia, todo admin). Aviso escrito vira cartão na tela de todos (e aviso do computador); aviso falado leva a voz dele a todas as áreas por até 5 minutos, um de cada vez, sem interromper sala de porta fechada, roda fechada nem quem está em Foco.
 
 Quadro branco nas salas (20/11): quem está numa sala de reunião (ou no auditório) abre o quadro dela (Excalidraw) e desenha junto com os outros da sala. Fica guardado para a próxima reunião; sem imagem (o quadro não guarda arquivo).

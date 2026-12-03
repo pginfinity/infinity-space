@@ -97,6 +97,7 @@ export const MODELS: Partial<Record<ObjectType, ModelFn>> = {
   "holo-table": tech.holoTable,
   "robot-arm": tech.robotArm,
   "big-button": tech.bigButton,
+  "deploy-agent": tech.deployAgentPad,
   "ring-light": tech.ringLight,
   "camera-tripod": tech.cameraTripod,
   backdrop: tech.backdrop,

@@ -9,6 +9,8 @@ import { walkTo } from "../engine/movement.ts";
 import { guideItems, nearestSpot, type GuideGroup, type GuideItem } from "./guide.ts";
 // pacote mesas: mesas livres/ocupadas no mapa ampliado
 import { DesksGuide, DesksMapLayer } from "../activities/mesas/minimap.tsx";
+// pacote escritorio: o robô do agente de deploy (Supremacy) no Dev Lab
+import { AgenteMapLayer } from "../activities/escritorio/agente.tsx";
 // pacote easter: o mapa com cara de pergaminho (só visual, só para quem disse a frase)
 import { useParchment } from "../activities/easter/state.ts";
 import { T as EASTER } from "../activities/easter/strings.ts";
@@ -171,6 +173,7 @@ export function Minimap() {
               />
             )),
           )}
+        <AgenteMapLayer rim={ink.rim} parchment={parchment} />
         <g ref={dotsRef}>
           {Object.values(players).map((p) => (
             <circle key={p.id} data-id={p.id} r={p.id === selfId ? 0.85 : 0.6} fill={p.id === selfId ? ink.me : ink.other} stroke={ink.rim} strokeWidth={0.25} pointerEvents="none" />

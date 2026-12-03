@@ -379,6 +379,8 @@ export function buildStationMap(): MapDef {
   b.onWall("whiteboard", -12, -10.2, W, { zoneId: dev.id });
   b.onWall("neon-sign", -7, -23.4, N, { zoneId: dev.id, text: "</> DEPLOY", accent: s.dev.accent });
   b.put("big-button", -14.4, -8.4, W, { zoneId: dev.id, label: "Botão de deploy" });
+  // Agente de deploy do Supremacy: na janela norte, de frente para a sala, com o berço do foguete ao lado.
+  b.put("deploy-agent", -15.3, -18.1, S, { zoneId: dev.id, label: "Agente de deploy" });
   b.put("rug", -23.3, -9.4, N, { zoneId: dev.id, size: { w: 3.4, d: 2.4, h: 0.02 }, color: "#1E242E", accent: s.dev.accent });
   b.put("beanbag", -24.4, -9.6, E, { zoneId: dev.id, color: s.dev.accent });
   b.put("beanbag", -23.2, -10.3, S, { zoneId: dev.id, color: "#3A4250" });

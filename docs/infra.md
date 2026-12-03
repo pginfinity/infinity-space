@@ -98,13 +98,15 @@ Cada pessoa conecta a própria Google Agenda em *Áudio e vídeo → Agenda* (s�
 
 O acesso de cada pessoa fica cifrado em `DATA_DIR/agenda/tokens.json` (chave tirada do secret). Trocar o secret desconecta todo mundo, que precisa conectar de novo. O servidor relê as agendas conectadas a cada 3 minutos; os eventos ficam só na memória. A sala é reconhecida pelo nome (ex.: local "Sala Eclipse", "Suíte 2", "Auditório").
 
-## 9. Painel do time (o que subiu para produção)
+## 9. Painel do time e agente de deploy (Supremacy)
 
 O painel do Átrio mostra metas da semana, avisos do gestor e aniversariantes (editados ali mesmo por quem está em `ADMIN_EMAILS`) e, com esta configuração, quantos deploys foram ao ar nos últimos 7 dias por cliente, com confete para todos quando um cliente sobe. Os números vêm do Supremacy (`GET /api/deploys/por-cliente`, o mesmo que o Hub usa), contados por cliente, sem nome de quem subiu. Sem esta configuração, o quadro do que subiu não aparece e o resto do painel funciona igual.
 
 1. No `.env` de produção: `SUPREMACY_URL=<endereço do Supremacy>` e `SUPREMACY_SERVICE_TOKEN=<token de serviço só de leitura>` (o mesmo token de serviço do Hub; vai pelo `.env`, nunca por chat). Reiniciar o app.
 
 O servidor pergunta a cada 2 minutos. A lista inteira de aniversários fica só com quem administra; o time vê só os próximos 7 dias.
+
+A mesma configuração liga o **agente de deploy** do Dev Lab (03/12): o robô na janela norte, ao lado do berço do foguete, mostra o que a fila de produção do Supremacy faz agora (o que está subindo, quantos esperam, se o agente parou numa pergunta, se está desligado ou com a fila pausada). Perto dele, E abre o cartão da fila; ele também aparece no minimapa e no guia. O servidor pergunta a cada 15 s (`GET /api/deploys/agora`, mesmo token), e vem só cliente, projeto, horário e contagem: nem quem pediu o deploy nem o log do agente. Sem notícias do Supremacy por 2 minutos, o robô diz isso em vez de mostrar fila velha. Convidado de fora (link de reunião) não recebe nada disso.
 
 ## 10. Perguntas ao Orbi (IA)
 
