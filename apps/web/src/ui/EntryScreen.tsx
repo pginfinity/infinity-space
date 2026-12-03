@@ -61,6 +61,9 @@ export function EntryScreen({ onClose }: { onClose?: (saved: boolean) => void } 
   const setLens = useApp((s) => s.setLens);
   const enter = useApp((s) => s.enter);
   const [touched, setTouched] = useState(false);
+  // O nome é de outra pessoa do escritório (o servidor recusa: o chat e a ata identificam pelo nome).
+  const [taken, setTaken] = useState(false);
+  const [saving, setSaving] = useState(false);
   const me = useAuth((s) => s.me);
   const [tab, setTab] = useState<Tab>("roupa");
   const look = profile.look;
@@ -74,13 +77,21 @@ export function EntryScreen({ onClose }: { onClose?: (saved: boolean) => void } 
     set({ acc: has ? look.acc.filter((a) => a !== id) : [...others, id] });
   };
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTouched(true);
-    if (!nameOk) return;
-    setProfile({ name: profile.name.trim() });
+    if (!nameOk || saving) return;
+    const name = profile.name.trim();
+    setProfile({ name });
     // Com login, nome e visual ficam na conta (valem em qualquer computador); o servidor usa o nome dela.
-    void saveProfile(profile.name.trim(), look).finally(enter);
+    setSaving(true);
+    const r = await saveProfile(name, look).catch(() => "ok" as const);
+    setSaving(false);
+    if (r === "taken") {
+      setTaken(true);
+      return;
+    }
+    enter();
     onClose?.(true);
   };
 
@@ -133,11 +144,14 @@ export function EntryScreen({ onClose }: { onClose?: (saved: boolean) => void } 
               autoComplete="name"
               maxLength={32}
               value={profile.name}
-              onChange={(e) => setProfile({ name: e.target.value })}
+              onChange={(e) => {
+                setProfile({ name: e.target.value });
+                setTaken(false);
+              }}
               onBlur={() => setTouched(true)}
               placeholder={t("entry.namePlaceholder")}
-              aria-invalid={touched && !nameOk}
-              aria-describedby={touched && !nameOk ? "name-error" : undefined}
+              aria-invalid={(touched && !nameOk) || taken}
+              aria-describedby={touched && !nameOk ? "name-error" : taken ? "name-taken" : undefined}
               className="mt-2 w-full rounded-xl border border-offwhite/12 bg-deep/70 px-4 py-3 text-base text-offwhite placeholder:text-slate/70 focus:border-signal focus:outline-none"
             />
             {touched && !nameOk && (
@@ -220,8 +234,14 @@ export function EntryScreen({ onClose }: { onClose?: (saved: boolean) => void } 
             </div>
           </fieldset>
 
+          {taken && (
+            <p id="name-taken" role="alert" className="mt-6 text-sm text-danger">
+              {t("entry.nameTaken")}
+            </p>
+          )}
           <button
             type="submit"
+            disabled={saving}
             className="group mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-orange px-5 py-3.5 font-semibold text-white shadow-[0_8px_30px_-8px_rgb(238_92_41/0.6)] transition-[transform,filter] hover:brightness-110 active:scale-[0.99]"
           >
             {t(editing ? "entry.save" : "entry.enter")}

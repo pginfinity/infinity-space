@@ -21,6 +21,7 @@
     "enter": "Entrar",
     "remember": "Suas escolhas ficam salvas neste dispositivo.",
     "nameRequired": "Digite seu nome para entrar.",
+    "nameTaken": "Esse nome já é de outra pessoa do escritório. Escolha outro (pode ser com o sobrenome).",
     "editTitle": "Editar avatar",
     "save": "Salvar",
     "cancel": "Cancelar",

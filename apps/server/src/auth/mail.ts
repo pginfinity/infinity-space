@@ -59,14 +59,14 @@ export function linkMail(to: string, link: string, kind: "login" | "invite", by?
     kind === "invite"
       ? `${by ? `${by} convidou você` : "Você foi convidado"} para o escritório virtual da AI Infinity.`
       : "Use o botão abaixo para entrar no escritório. O link vale por 15 minutos e só funciona uma vez.";
-  const tail = kind === "invite" ? "O convite vale por 7 dias. Depois disso, peça um link novo na tela de entrada." : "Se não foi você que pediu, pode ignorar este e-mail.";
+  const tail = kind === "invite" ? "No link você cria sua senha. Ele vale por 7 dias e funciona uma vez só; depois disso, peça outro a quem te convidou." : "Se não foi você que pediu, pode ignorar este e-mail.";
   const text = `${lead}\n\n${link}\n\n${tail}`;
   const html = `<!doctype html><html lang="pt-BR"><body style="margin:0;background:#00112A;font-family:Arial,Helvetica,sans-serif;color:#F2F0EF">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px"><tr><td align="center">
 <table role="presentation" width="100%" style="max-width:480px;background:#0A2547;border-radius:16px;padding:32px">
 <tr><td style="font-size:13px;letter-spacing:2px;font-weight:bold">INFINITY SPACE</td></tr>
 <tr><td style="padding-top:20px;font-size:16px;line-height:1.5">${esc(lead)}</td></tr>
-<tr><td style="padding-top:24px"><a href="${esc(link)}" style="display:inline-block;background:#EE5C29;color:#F2F0EF;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:12px">Entrar no escritório</a></td></tr>
+<tr><td style="padding-top:24px"><a href="${esc(link)}" style="display:inline-block;background:#EE5C29;color:#F2F0EF;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:12px">${kind === "invite" ? "Criar minha senha" : "Entrar no escritório"}</a></td></tr>
 <tr><td style="padding-top:24px;font-size:12px;line-height:1.5;color:#8A93A3">${esc(tail)}</td></tr>
 </table></td></tr></table></body></html>`;
   return { to, subject, text, html };

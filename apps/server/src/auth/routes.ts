@@ -1,11 +1,13 @@
 import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { cleanLook, cleanName } from "../clean.ts";
-import { Accounts, INVITE_LINK_MS, MIN_PASSWORD, SESSION_MS, cleanEmail, type Role } from "./accounts.ts";
+import { Accounts, MIN_PASSWORD, SESSION_MS, cleanEmail, type Role } from "./accounts.ts";
 import { linkMail, mailConfigured, outbox, sendMail } from "./mail.ts";
 
 /**
- * Login por convite com link mágico (sem senha).
+ * Login com e-mail e senha. A senha só nasce pelo link de primeiro acesso (convite, conta criada
+ * pelo admin ou senha redefinida), que o admin copia na tela ou que vai por e-mail. O link mágico
+ * por e-mail (`/auth/link`) continua como alternativa para quem já tem acesso.
  *
  * Configuração (variáveis de ambiente):
  * - AUTH_REQUIRED=true liga o login (em desenvolvimento fica desligado e vale o atalho ?nome=);
@@ -26,7 +28,13 @@ export function sessionIdFromCookie(header: string | undefined): string | undefi
   if (!header) return undefined;
   for (const part of header.split(";")) {
     const [k, ...v] = part.trim().split("=");
-    if (k === COOKIE) return decodeURIComponent(v.join("="));
+    if (k !== COOKIE) continue;
+    // Cookie malformado ("%") não pode derrubar o servidor: vale como sem sessão.
+    try {
+      return decodeURIComponent(v.join("="));
+    } catch {
+      return undefined;
+    }
   }
   return undefined;
 }
@@ -112,24 +120,40 @@ export function authRoutes(accounts: Accounts, events: AuthEvents): Hono {
   });
 
   /**
-   * Entrar com e-mail e senha. Quem ainda não tem senha (primeiro acesso ou senha redefinida)
-   * recebe 409 "primeiro-acesso" e manda de novo com `confirm` igual à senha para criá-la.
+   * Entrar com e-mail e senha. Conta sem senha responde igual a senha errada (401): a senha nova
+   * só nasce pelo link de primeiro acesso (`/auth/acesso`), nunca por quem só sabe o e-mail.
    */
   const byEmailPw = new Limiter(10, 15 * 60 * 1000);
   app.post("/auth/senha", async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { email?: unknown; password?: unknown; confirm?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as { email?: unknown; password?: unknown };
     const email = cleanEmail(body.email);
     const password = typeof body.password === "string" ? body.password : "";
     if (!email || !password || password.length > 200) return c.json({ error: "email" }, 400);
     if (!byIp.allow(ip(c)) || !byEmailPw.allow(email)) return c.json({ error: "muitas-tentativas" }, 429);
-    if (accounts.canSetFirstPassword(email)) {
-      if (body.confirm === undefined) return c.json({ error: "primeiro-acesso" }, 409);
-      if (password.length < MIN_PASSWORD) return c.json({ error: "senha-curta" }, 400);
-      if (body.confirm !== password) return c.json({ error: "confirmacao" }, 400);
-      accounts.setPassword(email, password);
-    } else if (!accounts.checkPassword(email, password)) {
-      return c.json({ error: "senha" }, 401);
-    }
+    if (!accounts.checkPassword(email, password)) return c.json({ error: "senha" }, 401);
+    startSession(c, email);
+    return c.json({ ok: true });
+  });
+
+  /** Link de primeiro acesso: de quem é (para a tela mostrar o e-mail), sem gastar o link. */
+  const byIpAccess = new Limiter(30, 15 * 60 * 1000);
+  app.get("/auth/acesso", (c) => {
+    if (!byIpAccess.allow(ip(c))) return c.json({ error: "muitas-tentativas" }, 429);
+    const email = accounts.accessEmail(c.req.query("t") ?? "");
+    return email ? c.json({ email }) : c.json({ error: "expirado" }, 410);
+  });
+
+  /** Cria a senha pelo link de primeiro acesso, gasta o link e entra. */
+  app.post("/auth/acesso", async (c) => {
+    if (!byIpAccess.allow(ip(c))) return c.json({ error: "muitas-tentativas" }, 429);
+    const body = (await c.req.json().catch(() => ({}))) as { t?: unknown; password?: unknown; confirm?: unknown };
+    const token = typeof body.t === "string" ? body.t : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    if (!accounts.accessEmail(token)) return c.json({ error: "expirado" }, 410);
+    if (password.length < MIN_PASSWORD || password.length > 200) return c.json({ error: "senha-curta" }, 400);
+    if (body.confirm !== password) return c.json({ error: "confirmacao" }, 400);
+    const email = accounts.useAccess(token, password);
+    if (!email) return c.json({ error: "expirado" }, 410);
     startSession(c, email);
     return c.json({ ok: true });
   });
@@ -147,6 +171,8 @@ export function authRoutes(accounts: Accounts, events: AuthEvents): Hono {
     const body = (await c.req.json().catch(() => ({}))) as { name?: unknown; look?: unknown };
     const patch: { name?: string; look?: ReturnType<typeof cleanLook> } = {};
     if (typeof body.name === "string" && body.name.trim()) patch.name = cleanName(body.name);
+    // Nome de outra pessoa (o atual dela ou um que ela já usou) não: o chat e a ata identificam pelo nome.
+    if (patch.name && !accounts.nameFree(email, patch.name)) return c.json({ error: "nome" }, 409);
     if (body.look) patch.look = cleanLook(body.look);
     const u = accounts.updateProfile(email, patch)!;
     return c.json({ email, name: u.name, look: u.look ?? null, role: accounts.roleOf(email), megafone: accounts.canMegafone(email) });
@@ -160,6 +186,8 @@ export function authRoutes(accounts: Accounts, events: AuthEvents): Hono {
 
   // ---- administração ----
 
+  const accessLink = (email: string) => `${PUBLIC_URL}/?acesso=${accounts.createAccess(email)}`;
+
   const admin = (c: Context): string | null => {
     const email = sessionEmail(c);
     return email && accounts.roleOf(email) === "admin" ? email : null;
@@ -172,7 +200,10 @@ export function authRoutes(accounts: Accounts, events: AuthEvents): Hono {
     return c.json({ users, invites, mail: mailConfigured() });
   });
 
-  /** Convida uma lista de e-mails: cada um recebe um link de entrada que vale 7 dias. */
+  /**
+   * Convida uma lista de e-mails: cada um ganha um link de primeiro acesso (7 dias, uma vez só),
+   * que volta na resposta para o admin copiar e, com SMTP, também vai por e-mail.
+   */
   app.post("/admin/convites", async (c) => {
     const by = admin(c);
     if (!by) return c.json({ error: "admin" }, 403);
@@ -182,17 +213,19 @@ export function authRoutes(accounts: Accounts, events: AuthEvents): Hono {
     const emails = [...new Set(list.map(cleanEmail).filter((e): e is string => !!e))].slice(0, 50);
     const byName = accounts.user(by)?.name;
     const invited: string[] = [];
+    const links: { email: string; link: string }[] = [];
     for (const email of emails) {
       if (accounts.user(email)) continue;
       accounts.invite(email, by, role);
-      const token = accounts.createLink(email, INVITE_LINK_MS);
-      await sendMail(linkMail(email, `${PUBLIC_URL}/api/auth/entrar?t=${token}`, "invite", byName)).catch((e) => console.error("[login] falha no convite:", e));
+      const link = accessLink(email);
+      if (mailConfigured()) await sendMail(linkMail(email, link, "invite", byName)).catch((e) => console.error("[login] falha no convite:", e));
       invited.push(email);
+      links.push({ email, link });
     }
-    return c.json({ invited });
+    return c.json({ invited, links });
   });
 
-  /** Cria a conta direto (sem e-mail). A pessoa define a senha no primeiro acesso. */
+  /** Cria a conta direto (sem e-mail). Devolve o link de primeiro acesso, para o admin mandar à pessoa. */
   app.post("/admin/usuarios", async (c) => {
     if (!admin(c)) return c.json({ error: "admin" }, 403);
     const body = (await c.req.json().catch(() => ({}))) as { email?: unknown; name?: unknown; role?: unknown };
@@ -200,18 +233,22 @@ export function authRoutes(accounts: Accounts, events: AuthEvents): Hono {
     if (!email) return c.json({ error: "email" }, 400);
     if (accounts.user(email)) return c.json({ error: "existe" }, 409);
     const name = typeof body.name === "string" && body.name.trim() ? cleanName(body.name) : undefined;
+    if (name && !accounts.nameFree(email, name)) return c.json({ error: "nome" }, 409);
     accounts.ensureUser(email, name, body.role === "admin" ? "admin" : "member");
-    return c.json({ ok: true });
+    return c.json({ ok: true, link: accessLink(email) });
   });
 
-  /** Redefine a senha: apaga a atual e derruba as sessões; a pessoa cria outra no próximo acesso. */
+  /**
+   * Redefine a senha: apaga a atual, derruba as sessões e devolve um link de primeiro acesso novo.
+   * Também serve para quem ainda não tem senha (gera o link de novo).
+   */
   app.post("/admin/pessoas/:email/senha", (c) => {
     if (!admin(c)) return c.json({ error: "admin" }, 403);
     const email = cleanEmail(decodeURIComponent(c.req.param("email")));
     if (!email || !accounts.user(email)) return c.json({ error: "email" }, 400);
     accounts.clearPassword(email);
     events.removed(email);
-    return c.json({ ok: true });
+    return c.json({ ok: true, link: accessLink(email) });
   });
 
   app.delete("/admin/pessoas/:email", (c) => {

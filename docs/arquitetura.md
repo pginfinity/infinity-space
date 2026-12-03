@@ -67,7 +67,7 @@ npm workspaces, TypeScript em tudo.
 - **Privacidade no servidor:** quem pode ouvir quem é decidido no servidor e aplicado no LiveKit (permissões de assinatura por faixa). Um cliente adulterado não consegue ouvir uma sala trancada.
 - **API HTTP** no mesmo processo: login, convites, sessão, token do LiveKit.
 - **Banco:** PostgreSQL com Drizzle ORM. No desenvolvimento, PGlite (Postgres embutido, sem Docker).
-- **Login:** convite por e-mail (Better Auth): link mágico ou senha. Sessão em cookie httpOnly. No desenvolvimento, o link é impresso no terminal.
+- **Login:** e-mail e senha (`apps/server/src/auth`); a senha nasce pelo link de primeiro acesso que o admin gera (ver `docs/infra.md` §4). Link mágico por e-mail como alternativa. Sessão em cookie httpOnly. Cada nome de exibição tem dono (`auth/nomes`): o chat, os recados das mesas e a transcrição identificam a pessoa pelo nome, então nenhuma conta usa o nome (atual ou antigo) de outra.
 
 ### Mídia (áudio, vídeo, tela)
 - **LiveKit Server open-source** (Apache-2.0), um nó na VPS, com TURN embutido. Usado por 6 dos 7 concorrentes.

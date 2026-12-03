@@ -2,6 +2,8 @@ import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { existsSync } from "node:fs";
+import type { IncomingMessage } from "node:http";
+import type { Duplex } from "node:stream";
 import { relative, resolve } from "node:path";
 import { WebSocketServer } from "ws";
 import { OfficeRoom } from "./room.ts";
@@ -32,6 +34,8 @@ if (seed && process.env.SEED_ADMIN_PASSWORD && !accounts.hasPassword(seed)) {
   accounts.ensureUser(seed, undefined, "admin");
   accounts.setPassword(seed, process.env.SEED_ADMIN_PASSWORD);
 }
+// Um nome, uma pessoa: cada conta fica dona do nome que usa hoje (ver Accounts.nameFree).
+accounts.claimNames();
 const sessionEmail = (cookie: string | undefined) => accounts.sessionEmail(sessionIdFromCookie(cookie)) ?? undefined;
 // Google Agenda (opcional, ver agenda/agenda.ts): só liga com GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET.
 const agenda = new Agenda(room.store, room.map.zones, (email) => accounts.user(email)?.name ?? email.split("@")[0]!);
@@ -79,6 +83,21 @@ const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) =>
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 server.on("upgrade", (req, socket, head) => {
+  // Pedido malformado (URL ou cookie quebrados) recebe 400; nunca derruba o servidor.
+  try {
+    upgrade(req, socket, head);
+  } catch (e) {
+    console.error(`[ws] conexão recusada: ${e instanceof Error ? e.message : String(e)}`);
+    try {
+      socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+    } catch {
+      /* já fechado */
+    }
+    socket.destroy();
+  }
+});
+
+function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (url.pathname !== "/ws") {
     socket.destroy();
@@ -103,7 +122,7 @@ server.on("upgrade", (req, socket, head) => {
   const auth = email ? { email, name: accounts.user(email)?.name ?? email } : undefined;
   const target = url.searchParams.get("sala") === "treino" ? training : room;
   wss.handleUpgrade(req, socket, head, (ws) => target.accept(ws, auth));
-});
+}
 
 function shutdown(): void {
   console.log("[servidor] desligando…");
@@ -115,3 +134,16 @@ function shutdown(): void {
 }
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+// Erro que escapou de tudo: registra, grava o que está pendente e sai (o Docker sobe de novo).
+// O estado pode estar inconsistente; continuar seria pior.
+process.on("uncaughtException", (err) => {
+  console.error("[servidor] erro não tratado, saindo:", err);
+  try {
+    room.store.flush();
+  } catch {
+    /* disco indisponível: o que dava para gravar já foi */
+  }
+  process.exit(1);
+});
+// Promessa rejeitada sem tratamento é falha de uma tarefa só (um envio, uma consulta): registra e segue.
+process.on("unhandledRejection", (err) => console.error("[servidor] promessa rejeitada sem tratamento:", err));

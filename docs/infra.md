@@ -43,7 +43,7 @@ Precisa ter Docker Engine e o plugin Docker Compose instalados.
 
 ## 4. E-mail para os convites
 
-O login é por convite com link mágico (sem senha), então o servidor precisa mandar e-mail. Quem administra (`ADMIN_EMAILS`) convida pelo painel Pessoas; cada convite chega com um link que vale 7 dias, e depois cada um entra pedindo um link na tela de entrada (vale 15 minutos, uma vez só). Todas as variáveis estão em `.env.example`. Para o envio, uma destas opções:
+O login é com e-mail e senha, e a senha só nasce pelo **link de primeiro acesso** (desde 03/12/2026; antes, bastava saber o e-mail de uma conta sem senha para criar a senha dela). Quem administra (`ADMIN_EMAILS`) gera o link no painel Pessoas → Usuários: ao convidar, ao criar a conta ou ao redefinir a senha (a chave ao lado de cada pessoa também gera o link de quem ainda não tem senha). O link vale 7 dias, funciona uma vez só e fica em disco só como hash (`auth/acessos`), então sobrevive a um deploy. **Sem e-mail configurado, o próprio painel mostra o link para copiar e mandar** (WhatsApp); com e-mail, o convite também vai por ele, e quem já tem acesso pode pedir um link de entrada na tela de login (15 minutos, uma vez só). Todas as variáveis estão em `.env.example`. Para o envio, uma destas opções:
 - **SMTP da própria empresa** (Google Workspace, Microsoft 365 ou outro): host, porta, usuário, senha de app e o endereço remetente (ex.: `space@ai-infinity.io`).
 - **Serviço transacional com plano grátis** (ex.: Brevo ou Resend): conta, chave e domínio verificado (registros SPF/DKIM na Cloudflare).
 

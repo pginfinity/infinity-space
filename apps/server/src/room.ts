@@ -277,18 +277,23 @@ export class OfficeRoom {
       if (!isBinary) return;
       const msg = decode(raw as Buffer);
       if (!msg) return;
-      if (!member) {
-        if (msg.t !== "hello") return;
-        if (msg.v !== PROTOCOL_VERSION) {
-          send({ t: "error", code: "version", message: "Versão do app desatualizada. Recarregue a página." });
-          socket.close(4000, "version");
+      // Mensagem malformada (de qualquer membro ou convidado) não pode derrubar o escritório de todos.
+      try {
+        if (!member) {
+          if (msg.t !== "hello") return;
+          if (msg.v !== PROTOCOL_VERSION) {
+            send({ t: "error", code: "version", message: "Versão do app desatualizada. Recarregue a página." });
+            socket.close(4000, "version");
+            return;
+          }
+          if (!guest) member = this.join(socket, msg, auth);
+          else pid ??= this.waitGuest(socket, msg, guest, (m) => (member = m));
           return;
         }
-        if (!guest) member = this.join(socket, msg, auth);
-        else pid ??= this.waitGuest(socket, msg, guest, (m) => (member = m));
-        return;
+        this.handle(member, msg);
+      } catch (e) {
+        this.failed(msg.t, e);
       }
-      this.handle(member, msg);
     });
 
     socket.on("close", () => {
@@ -416,6 +421,17 @@ export class OfficeRoom {
     console.log(`[sala] saiu ${member.info.name} (${member.info.id}) · ${this.members.size} online`);
   }
 
+  /** Último aviso de falha por tipo de mensagem: o log não enche se alguém insistir. */
+  private readonly failedAt = new Map<unknown, number>();
+
+  private failed(t: unknown, e: unknown): void {
+    const key = typeof t === "string" ? t.slice(0, 16) : "?";
+    const now = Date.now();
+    if (now - (this.failedAt.get(key) ?? 0) < 10_000) return;
+    this.failedAt.set(key, now);
+    console.error(`[sala] mensagem "${key}" recusada: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
   private handle(m: Member, msg: ClientMsg): void {
     // O convidado só liga e desliga microfone e câmera: não anda, não fala no chat, não mexe em atividade.
     if (m.guest && msg.t !== "info" && msg.t !== "rtc" && msg.t !== "ping") return;
@@ -430,7 +446,9 @@ export class OfficeRoom {
         this.onEmote(m, msg.e);
         break;
       case "rtc":
-        void rtcToken(m.info.id, this.training ? `${RTC.room}-treino` : RTC.room).then((token) => this.sendTo(m, { t: "rtc", url: RTC.publicUrl, token }));
+        rtcToken(m.info.id, this.training ? `${RTC.room}-treino` : RTC.room)
+          .then((token) => this.sendTo(m, { t: "rtc", url: RTC.publicUrl, token }))
+          .catch((e: unknown) => this.failed("rtc", e));
         break;
       case "game":
         if (typeof msg.table === "string" && typeof msg.op === "string") this.games.handle(m.info.id, msg.table, msg.op, msg.data);
@@ -482,6 +500,7 @@ export class OfficeRoom {
   }
 
   private onInfo(m: Member, raw: InfoPatch): void {
+    if (!raw || typeof raw !== "object") return;
     const patch: InfoPatch = m.guest ? { mic: raw.mic, cam: raw.cam } : raw;
     const clean: InfoPatch = {};
     if (typeof patch.name === "string" && !m.email) clean.name = cleanName(patch.name);

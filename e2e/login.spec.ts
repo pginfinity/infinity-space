@@ -22,7 +22,7 @@ async function lastLink(page: Page, to: string): Promise<string> {
   return link;
 }
 
-test("convite, link mágico, entrar e remover", async ({ browser }) => {
+test("link mágico, convite com primeiro acesso, entrar e remover", async ({ browser }) => {
   // E-mail novo a cada rodada (os dados do servidor de teste ficam entre execuções).
   const bruno = `bruno@r${Date.now()}.teste.local`;
   const a = await (await browser.newContext()).newPage();
@@ -51,14 +51,22 @@ test("convite, link mágico, entrar e remover", async ({ browser }) => {
   const dialog = a.getByRole("dialog", { name: "Usuários" });
   await dialog.getByPlaceholder(/ana@empresa/).fill(bruno);
   await dialog.getByRole("button", { name: "Convidar" }).click();
-  await expect(dialog.getByText(`Convite enviado para ${bruno}.`)).toBeVisible();
+  await expect(dialog.getByText("Convite criado.")).toBeVisible();
   await a.screenshot({ path: "test-results/screens/v3-convidar.png" });
+  // Sem SMTP, o link de primeiro acesso aparece no painel para o admin copiar (não vai para e-mail nem log).
+  const invite = await dialog.getByLabel(`Link de primeiro acesso de ${bruno}`).inputValue();
 
-  // Bruno abre o convite e entra; o nome vem da conta.
+  // Bruno abre o convite, cria a senha e entra; o nome vem da conta.
   const b = await (await browser.newContext()).newPage();
-  await b.goto(await lastLink(a, bruno));
+  await b.goto(invite);
+  await expect(b.getByRole("heading", { name: "Crie sua senha" })).toBeVisible();
+  await expect(b.getByLabel("E-mail")).toHaveValue(bruno);
+  await b.getByLabel("Nova senha").fill("senha-do-bruno");
+  await b.getByLabel("Repita a senha").fill("senha-do-bruno");
+  await b.getByRole("button", { name: /Criar senha e entrar/ }).click();
   await expect(b.getByText("Entrando como")).toBeVisible();
-  await expect(b.getByLabel("Seu nome")).toHaveValue("Bruno");
+  // "Bruno 2", "Bruno 3"… nas rodadas seguintes: o nome tem dono, e os dados ficam entre execuções.
+  await expect(b.getByLabel("Seu nome")).toHaveValue(/^Bruno( \d+)?$/);
   await b.getByRole("button", { name: /Entrar/ }).first().click();
   await expect(b.getByText("2 pessoas online")).toBeVisible({ timeout: 30_000 });
 

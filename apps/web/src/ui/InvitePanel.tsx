@@ -1,9 +1,37 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { KeyRound, Send, Trash2, UserPlus, X } from "lucide-react";
-import { createUser, invite, listPeople, removePerson, resetPassword, useAuth, type People } from "../net/auth.ts";
+import { Check, Copy, KeyRound, Send, Trash2, UserPlus, X } from "lucide-react";
+import { createUser, invite, listPeople, removePerson, resetPassword, useAuth, type AccessLink, type People } from "../net/auth.ts";
 
-/** Administração de acesso: criar usuários, redefinir senha, convidar por e-mail e remover pessoas. Só para admins. */
+/** Links de primeiro acesso para o admin copiar e mandar (a senha só nasce por eles). */
+function AccessLinks({ links }: { links: AccessLink[] }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  const copy = (l: AccessLink) =>
+    void navigator.clipboard?.writeText(l.link).then(
+      () => setCopied(l.email),
+      () => setCopied(null),
+    );
+  if (!links.length) return null;
+  return (
+    <div className="space-y-2 rounded-xl border border-signal/25 bg-signal/8 px-3 py-2.5" role="status">
+      <p className="text-xs leading-relaxed text-offwhite/85">Mande o link para a pessoa (por WhatsApp, por exemplo). É nele que ela cria a senha. Vale 7 dias e funciona uma vez só.</p>
+      <ul className="space-y-1.5">
+        {links.map((l) => (
+          <li key={l.email} className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-xs text-offwhite/85">{l.email}</span>
+            <input readOnly value={l.link} onFocus={(e) => e.currentTarget.select()} aria-label={`Link de primeiro acesso de ${l.email}`} className="w-28 min-w-0 rounded-lg border border-offwhite/12 bg-deep/70 px-2 py-1 text-[11px] text-slate" />
+            <button type="button" onClick={() => copy(l)} className="flex items-center gap-1 rounded-lg bg-offwhite/8 px-2 py-1 text-xs text-offwhite hover:bg-offwhite/14" aria-label={`Copiar o link de ${l.email}`}>
+              {copied === l.email ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
+              {copied === l.email ? "Copiado" : "Copiar"}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Administração de acesso: criar usuários, gerar links de primeiro acesso, convidar e remover pessoas. Só para admins. */
 export function InvitePanel({ onClose }: { onClose: () => void }) {
   const me = useAuth((s) => s.me);
   const [people, setPeople] = useState<People | null>(null);
@@ -16,6 +44,7 @@ export function InvitePanel({ onClose }: { onClose: () => void }) {
   const [newName, setNewName] = useState("");
   const [newRole, setNewRole] = useState<"member" | "admin">("member");
   const [created, setCreated] = useState<string | null>(null);
+  const [links, setLinks] = useState<AccessLink[]>([]);
 
   const refresh = () => void listPeople().then(setPeople);
   // Atualiza a lista enquanto o painel está aberto (quem aceita o convite passa para "No escritório").
@@ -36,14 +65,18 @@ export function InvitePanel({ onClose }: { onClose: () => void }) {
     const invited = await invite(emails, role);
     setSending(false);
     setText("");
-    setDone(invited.length === 0 ? "Nenhum convite novo (e-mails inválidos ou que já têm conta)." : invited.length === 1 ? `Convite enviado para ${invited[0]}.` : `${invited.length} convites enviados.`);
+    const mail = people?.mail ? " e enviado por e-mail" : "";
+    setDone(invited.length === 0 ? "Nenhum convite novo (e-mails inválidos ou que já têm conta)." : invited.length === 1 ? `Convite criado${mail}.` : `${invited.length} convites criados${mail ? " e enviados por e-mail" : ""}.`);
+    setLinks(invited);
     refresh();
   };
 
   const create = async () => {
-    const r = await createUser(newEmail.trim(), newName.trim(), newRole);
-    setCreated(r === "ok" ? `Usuário criado. ${newEmail.trim()} define a senha no primeiro acesso.` : r === "exists" ? "Esse e-mail já tem conta." : "Confira o e-mail digitado.");
-    if (r === "ok") {
+    const email = newEmail.trim();
+    const r = await createUser(email, newName.trim(), newRole);
+    setCreated(typeof r === "object" ? "Usuário criado." : r === "exists" ? "Esse e-mail já tem conta." : r === "name" ? "Esse nome já é de outra pessoa do escritório." : "Confira o e-mail digitado.");
+    if (typeof r === "object") {
+      setLinks([{ email, link: r.link }]);
       setNewEmail("");
       setNewName("");
       setNewRole("member");
@@ -57,13 +90,14 @@ export function InvitePanel({ onClose }: { onClose: () => void }) {
         <header className="flex items-center justify-between border-b border-offwhite/8 px-5 py-4">
           <div>
             <h2 className="font-display text-sm font-medium uppercase tracking-[0.1em]">Usuários</h2>
-            <p className="mt-0.5 text-xs text-slate">Crie contas, redefina senhas ou convide por e-mail.</p>
+            <p className="mt-0.5 text-xs text-slate">Crie contas, gere links para criar senha ou convide por e-mail.</p>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate hover:bg-offwhite/8 hover:text-offwhite" aria-label="Fechar (Esc)">
             <X className="size-4" />
           </button>
         </header>
         <div className="space-y-4 overflow-y-auto px-5 py-5">
+          <AccessLinks links={links} />
           <section className="space-y-2">
             <h3 className="label-caps">Criar usuário</h3>
             <input value={newEmail} onChange={(e) => { setNewEmail(e.target.value); setCreated(null); }} type="email" placeholder="E-mail" aria-label="E-mail do novo usuário" className="w-full rounded-xl border border-offwhite/12 bg-deep/70 px-3 py-2 text-sm text-offwhite placeholder:text-slate/60 focus:border-signal focus:outline-none" />
@@ -86,7 +120,7 @@ export function InvitePanel({ onClose }: { onClose: () => void }) {
           </section>
 
           <h3 className="label-caps border-t border-offwhite/8 pt-4">Convidar por e-mail</h3>
-          {people && !people.mail && <p className="rounded-xl bg-warn/10 px-3 py-2 text-xs leading-relaxed text-warn">O envio de e-mail ainda não foi configurado no servidor. Os links aparecem no console do servidor até lá.</p>}
+          {people && !people.mail && <p className="rounded-xl bg-warn/10 px-3 py-2 text-xs leading-relaxed text-warn">O envio de e-mail não está configurado no servidor: o link de cada convite aparece aqui para você copiar e mandar.</p>}
           <label className="block">
             <span className="label-caps">E-mails</span>
             <textarea
@@ -129,11 +163,20 @@ export function InvitePanel({ onClose }: { onClose: () => void }) {
                       {!u.password && " · sem senha"}
                     </p>
                   </div>
-                  {u.password && (
-                    <button type="button" onClick={() => void resetPassword(u.email).then(refresh)} className="rounded-lg p-1.5 text-slate hover:bg-offwhite/8 hover:text-offwhite" aria-label={`Redefinir a senha de ${u.name}`} title="Redefinir senha (a pessoa cria outra no próximo acesso)">
-                      <KeyRound className="size-4" />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void resetPassword(u.email).then((link) => {
+                        if (link) setLinks([{ email: u.email, link }]);
+                        refresh();
+                      })
+                    }
+                    className="rounded-lg p-1.5 text-slate hover:bg-offwhite/8 hover:text-offwhite"
+                    aria-label={u.password ? `Redefinir a senha de ${u.name}` : `Gerar o link de primeiro acesso de ${u.name}`}
+                    title={u.password ? "Redefinir senha (gera um link para a pessoa criar outra)" : "Gerar o link de primeiro acesso"}
+                  >
+                    <KeyRound className="size-4" />
+                  </button>
                   {u.email !== me?.email &&
                     (confirm === u.email ? (
                       <span className="flex items-center gap-1">

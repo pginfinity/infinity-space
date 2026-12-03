@@ -1,5 +1,5 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import type { AvatarLook } from "@infinity/world";
+import { chatKey, type AvatarLook } from "@infinity/world";
 import type { Store } from "../store.ts";
 
 /**
@@ -35,8 +35,17 @@ interface Session {
 const USERS = "auth/usuarios";
 const INVITES = "auth/convites";
 const SESSIONS = "auth/sessoes";
+/** Links de primeiro acesso (só o hash), guardados em disco: sobrevivem a um deploy. */
+const ACCESS = "auth/acessos";
+/** Dono de cada nome (chave do nome → e-mail). */
+const NAMES = "auth/nomes";
 
-/** Link do e-mail de login vale 15 minutos; o do convite, 7 dias. Os dois servem uma vez só. */
+interface Access {
+  email: string;
+  exp: number;
+}
+
+/** Link do e-mail de login vale 15 minutos; o de primeiro acesso (convite, senha redefinida), 7 dias. Os dois servem uma vez só. */
 export const LINK_MS = 15 * 60 * 1000;
 export const INVITE_LINK_MS = 7 * 24 * 60 * 60 * 1000;
 export const SESSION_MS = Number(process.env.SESSION_DAYS ?? 30) * 24 * 60 * 60 * 1000;
@@ -58,6 +67,9 @@ function hashPassword(pw: string): string {
   const salt = randomBytes(16);
   return `scrypt$${salt.toString("base64url")}$${scryptSync(pw, salt, 64).toString("base64url")}`;
 }
+
+/** Senha de mentira: conta sem senha faz o mesmo scrypt, e o tempo da resposta não diz quem tem senha. */
+const DUMMY_PW = hashPassword(randomBytes(12).toString("base64url"));
 
 function samePassword(pw: string, stored: string): boolean {
   const [kind, salt, h] = stored.split("$");
@@ -136,14 +148,65 @@ export class Accounts {
     this.store.set(INVITES, invites);
     const sessions = Object.fromEntries(Object.entries(this.sessions()).filter(([, s]) => s.email !== email));
     this.store.set(SESSIONS, sessions);
+    this.store.set(ACCESS, Object.fromEntries(Object.entries(this.accesses()).filter(([, a]) => a.email !== email)));
   }
 
+  /** Muda nome e visual. O nome já tem de estar livre para a pessoa (`nameFree`). */
   updateProfile(email: string, patch: { name?: string; look?: AvatarLook }): User | undefined {
     const u = this.user(email);
     if (!u) return undefined;
     const next = { ...u, ...patch };
     this.store.set(USERS, { ...this.users(), [email]: next });
+    if (patch.name) this.claimName(email, patch.name);
     return next;
+  }
+
+  // ---- um nome, uma pessoa ----
+  //
+  // O chat (conversas diretas), os recados das mesas e a transcrição das reuniões identificam a
+  // pessoa pelo nome. Até 03/12 qualquer um trocava o próprio nome para o de outra pessoa e passava
+  // a ler as conversas dela e a falar em nome dela na ata. Agora cada nome tem dono: o nome que uma
+  // conta usa (ou já usou) não serve para outra. Na subida, `claimNames` registra os nomes de hoje.
+
+  private names(): Record<string, string> {
+    return this.store.get<Record<string, string>>(NAMES, {});
+  }
+
+  /** O nome está livre para esta conta? (maiúsculas e espaços não contam: mesma chave do chat) */
+  nameFree(email: string, name: string): boolean {
+    const k = chatKey(name);
+    if (!k) return false;
+    const owner = this.names()[k];
+    if (owner !== undefined) return owner === email;
+    return !Object.values(this.users()).some((u) => u.email !== email && chatKey(u.name) === k);
+  }
+
+  private claimName(email: string, name: string): void {
+    const k = chatKey(name);
+    const all = this.names();
+    if (k && all[k] === undefined) this.store.set(NAMES, { ...all, [k]: email });
+  }
+
+  /** Um nome livre parecido (`Ana Souza 2`), para quando o pedido coincide com o de outra pessoa. */
+  private freeName(email: string, base: string): string {
+    for (let i = 2; i < 100; i++) {
+      const n = `${base.slice(0, 29)} ${i}`;
+      if (this.nameFree(email, n)) return n;
+    }
+    return `${base.slice(0, 24)} ${randomBytes(3).toString("hex")}`;
+  }
+
+  /** Na subida: cada conta fica dona do nome que usa hoje (se dois coincidirem, a mais antiga; a outra ganha um número). */
+  claimNames(): void {
+    for (const u of Object.values(this.users()).sort((a, b) => a.createdAt - b.createdAt)) {
+      const owner = this.names()[chatKey(u.name)];
+      if (owner === undefined) this.claimName(u.email, u.name);
+      else if (owner !== u.email) {
+        const name = this.freeName(u.email, u.name);
+        console.log(`[login] nome repetido entre duas contas: a mais nova passa a ser "${name}"`);
+        this.updateProfile(u.email, { name });
+      }
+    }
   }
 
   // ---- links de entrada ----
@@ -173,8 +236,10 @@ export class Accounts {
     if (have) return have;
     const inv = this.invites()[email];
     const auto = email.split("@")[0]!.replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 32);
-    const u: User = { email, name: name || auto, role: role ?? inv?.role ?? "member", createdAt: Date.now() };
+    const wanted = name || auto;
+    const u: User = { email, name: this.nameFree(email, wanted) ? wanted : this.freeName(email, wanted), role: role ?? inv?.role ?? "member", createdAt: Date.now() };
     this.store.set(USERS, { ...this.users(), [email]: u });
+    this.claimName(email, u.name);
     const invites = { ...this.invites() };
     delete invites[email];
     this.store.set(INVITES, invites);
@@ -187,13 +252,42 @@ export class Accounts {
     return !!this.user(email)?.pw;
   }
 
-  /**
-   * Pode definir a senha agora (primeiro acesso ou senha redefinida pelo admin)?
-   * Admin da configuração, convidado ou conta sem senha. Domínio liberado não basta:
-   * qualquer um do domínio criaria conta sem provar o e-mail.
-   */
-  canSetFirstPassword(email: string): boolean {
-    return !this.hasPassword(email) && (this.admins().includes(email) || !!this.invites()[email] || !!this.user(email));
+  // ---- primeiro acesso ----
+  //
+  // Senha nova só com o link de primeiro acesso: o admin gera (convite, conta criada, senha
+  // redefinida), copia e manda para a pessoa; com SMTP, o convite também vai por e-mail. Até 03/12
+  // bastava saber o e-mail de uma conta sem senha para criar a senha dela e entrar no lugar dela.
+
+  private accesses(): Record<string, Access> {
+    return this.store.get<Record<string, Access>>(ACCESS, {});
+  }
+
+  /** Cria o link de primeiro acesso da pessoa (o anterior dela deixa de valer). Devolve o segredo. */
+  createAccess(email: string, ms = INVITE_LINK_MS): string {
+    const now = Date.now();
+    const token = secret();
+    const keep = Object.fromEntries(Object.entries(this.accesses()).filter(([, a]) => a.exp > now && a.email !== email));
+    this.store.set(ACCESS, { ...keep, [hash(token)]: { email, exp: now + ms } });
+    return token;
+  }
+
+  /** E-mail do link de primeiro acesso, se ainda vale (sem gastar o link). */
+  accessEmail(token: string): string | null {
+    if (!token) return null;
+    const a = this.accesses()[hash(token)];
+    if (!a || a.exp < Date.now() || !this.canEnter(a.email) || this.hasPassword(a.email)) return null;
+    return a.email;
+  }
+
+  /** Cria a senha pelo link de primeiro acesso e gasta o link. Devolve o e-mail (ou null se o link não vale). */
+  useAccess(token: string, pw: string): string | null {
+    const email = this.accessEmail(token);
+    if (!email) return null;
+    const all = { ...this.accesses() };
+    delete all[hash(token)];
+    this.store.set(ACCESS, all);
+    this.setPassword(email, pw);
+    return email;
   }
 
   setPassword(email: string, pw: string): void {
@@ -201,7 +295,7 @@ export class Accounts {
     this.store.set(USERS, { ...this.users(), [email]: { ...u, pw: hashPassword(pw) } });
   }
 
-  /** Admin redefine: apaga a senha e as sessões; a pessoa cria outra no próximo acesso. */
+  /** Admin redefine: apaga a senha e as sessões; a pessoa cria outra pelo link de primeiro acesso. */
   clearPassword(email: string): void {
     const u = this.user(email);
     if (!u) return;
@@ -212,7 +306,8 @@ export class Accounts {
 
   checkPassword(email: string, pw: string): boolean {
     const stored = this.user(email)?.pw;
-    return !!stored && this.canEnter(email) && samePassword(pw, stored);
+    const same = samePassword(pw, stored ?? DUMMY_PW);
+    return !!stored && same && this.canEnter(email);
   }
 
   // ---- sessões ----

@@ -79,28 +79,53 @@ export async function requestLink(email: string): Promise<LinkResult> {
   return "offline";
 }
 
-export type PasswordResult = "in" | "first" | "short" | "mismatch" | "wrong" | "invalid" | "limit" | "offline";
+export type PasswordResult = "in" | "short" | "mismatch" | "wrong" | "expired" | "invalid" | "limit" | "offline";
 
-/** Entra com e-mail e senha. Sem senha ainda, o servidor pede a confirmação (primeiro acesso) e cria. */
-export async function loginWithPassword(email: string, password: string, confirm?: string): Promise<PasswordResult> {
-  const r = await api<{ error?: string }>("/auth/senha", { method: "POST", body: JSON.stringify({ email, password, confirm }) });
+/** Entra com e-mail e senha. Quem ainda não tem senha cria a sua pelo link de primeiro acesso. */
+export async function loginWithPassword(email: string, password: string): Promise<PasswordResult> {
+  const r = await api<{ error?: string }>("/auth/senha", { method: "POST", body: JSON.stringify({ email, password }) });
   if (r.status === 200) {
     await loadAuth();
     return "in";
   }
-  if (r.status === 409) return "first";
   if (r.status === 401) return "wrong";
   if (r.status === 429) return "limit";
-  if (r.status === 400) return r.data?.error === "senha-curta" ? "short" : r.data?.error === "confirmacao" ? "mismatch" : "invalid";
+  if (r.status === 400) return "invalid";
   return "offline";
 }
 
-/** Guarda nome e visual na conta (ao entrar no escritório). */
-export async function saveProfile(name: string, look: AvatarLook): Promise<void> {
-  if (useAuth.getState().status !== "in") return;
+/** Link de primeiro acesso (`/?acesso=…`), lido uma vez ao carregar e tirado da barra de endereço. */
+export const ACCESS_TOKEN = new URLSearchParams(location.search).get("acesso");
+if (ACCESS_TOKEN) history.replaceState(null, "", location.pathname);
+
+/** De quem é o link de primeiro acesso (null: expirou, já foi usado ou não existe). */
+export async function accessEmail(token: string): Promise<string | null | "offline"> {
+  const r = await api<{ email?: string }>(`/auth/acesso?t=${encodeURIComponent(token)}`);
+  if (r.status === 200 && r.data?.email) return r.data.email;
+  return r.status === 0 ? "offline" : null;
+}
+
+/** Cria a senha pelo link de primeiro acesso e entra. */
+export async function createPassword(token: string, password: string, confirm: string): Promise<PasswordResult> {
+  const r = await api<{ error?: string }>("/auth/acesso", { method: "POST", body: JSON.stringify({ t: token, password, confirm }) });
+  if (r.status === 200) {
+    await loadAuth();
+    return "in";
+  }
+  if (r.status === 410) return "expired";
+  if (r.status === 429) return "limit";
+  if (r.status === 400) return r.data?.error === "confirmacao" ? "mismatch" : "short";
+  return "offline";
+}
+
+/** Guarda nome e visual na conta (ao entrar no escritório). "taken": o nome é de outra pessoa. */
+export async function saveProfile(name: string, look: AvatarLook): Promise<"ok" | "taken"> {
+  if (useAuth.getState().status !== "in") return "ok";
   const r = await api<Me>("/me", { method: "PATCH", body: JSON.stringify({ name, look }) });
   if (r.status === 200 && r.data) useAuth.setState({ me: r.data });
   else if (r.status === 401) useAuth.setState({ status: "anon", me: null });
+  else if (r.status === 409) return "taken";
+  return "ok";
 }
 
 export async function logout(): Promise<void> {
@@ -133,22 +158,31 @@ export async function listPeople(): Promise<People | null> {
   return (await api<People>("/admin/pessoas")).data;
 }
 
-export async function invite(emails: string[], role: "admin" | "member"): Promise<string[]> {
-  const r = await api<{ invited: string[] }>("/admin/convites", { method: "POST", body: JSON.stringify({ emails, role }) });
-  return r.data?.invited ?? [];
+/** Link de primeiro acesso que o admin manda para a pessoa (vale 7 dias, uma vez só). */
+export interface AccessLink {
+  email: string;
+  link: string;
+}
+
+export async function invite(emails: string[], role: "admin" | "member"): Promise<AccessLink[]> {
+  const r = await api<{ links?: AccessLink[] }>("/admin/convites", { method: "POST", body: JSON.stringify({ emails, role }) });
+  return r.data?.links ?? [];
 }
 
 export async function removePerson(email: string): Promise<boolean> {
   return (await api(`/admin/pessoas/${encodeURIComponent(email)}`, { method: "DELETE" })).status === 200;
 }
 
-/** Cria a conta direto; a pessoa define a senha no primeiro acesso. */
-export async function createUser(email: string, name: string, role: "admin" | "member"): Promise<"ok" | "exists" | "invalid"> {
-  const r = await api("/admin/usuarios", { method: "POST", body: JSON.stringify({ email, name, role }) });
-  return r.status === 200 ? "ok" : r.status === 409 ? "exists" : "invalid";
+/** Cria a conta direto; devolve o link de primeiro acesso para mandar à pessoa. */
+export async function createUser(email: string, name: string, role: "admin" | "member"): Promise<{ link: string } | "exists" | "name" | "invalid"> {
+  const r = await api<{ link?: string; error?: string }>("/admin/usuarios", { method: "POST", body: JSON.stringify({ email, name, role }) });
+  if (r.status === 200 && r.data?.link) return { link: r.data.link };
+  if (r.status === 409) return r.data?.error === "nome" ? "name" : "exists";
+  return "invalid";
 }
 
-/** Apaga a senha da pessoa e encerra as sessões dela; ela cria outra no próximo acesso. */
-export async function resetPassword(email: string): Promise<boolean> {
-  return (await api(`/admin/pessoas/${encodeURIComponent(email)}/senha`, { method: "POST" })).status === 200;
+/** Apaga a senha da pessoa (se tiver), encerra as sessões dela e devolve um link de primeiro acesso novo. */
+export async function resetPassword(email: string): Promise<string | null> {
+  const r = await api<{ link?: string }>(`/admin/pessoas/${encodeURIComponent(email)}/senha`, { method: "POST" });
+  return r.status === 200 && r.data?.link ? r.data.link : null;
 }
