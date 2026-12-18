@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { AGENTE_POLL_MS, AGENTE_STALE_MS, NavGrid, agenteJobName, agenteNewDone, agenteParse, agentePhase, buildStationMap, type AgenteFila } from "@infinity/world";
+import { AGENTE_BASE, AGENTE_LOOP_MS, AGENTE_POLL_MS, AGENTE_STALE_MS, AGENTE_STOPS, NavGrid, agenteJobName, agenteNewDone, agenteParse, agentePhase, agenteStaysHome, agenteWalkAt, buildStationMap, type AgenteFila } from "@infinity/world";
 import type { ActivityHost } from "../types.ts";
 import { AgenteDeployActivity } from "./agente.ts";
 
@@ -77,6 +77,46 @@ describe("agente de deploy: regras", () => {
     const front = nav.nearestWalkable({ x: o.pos.x, z: o.pos.z + 1.1 }, 0.5);
     expect(front).not.toBeNull();
     expect(nav.findPath({ x: -19, z: -8 }, front!)).not.toBeNull();
+  });
+});
+
+describe("agente de deploy: ronda", () => {
+  const map = buildStationMap();
+  const base = map.objects.find((x) => x.type === "deploy-agent")!;
+
+  it("sai da base do mapa e o caminho fica em chão livre do Dev Lab", () => {
+    expect(AGENTE_BASE).toEqual(base.pos);
+    // A própria base bloqueia o chão; para o robô ela é a casa.
+    const nav = NavGrid.fromMap({ ...map, objects: map.objects.filter((o) => o !== base) });
+    const points = AGENTE_STOPS.flatMap((s) => s.path);
+    let from = AGENTE_BASE;
+    for (const to of points) {
+      expect(nav.lineOfSight(from, to), `${JSON.stringify(from)} → ${JSON.stringify(to)}`).toBe(true);
+      expect(to.x > -26 && to.x < -12 && to.z > -19 && to.z < -7).toBe(true);
+      from = to;
+    }
+    expect(from).toEqual(AGENTE_BASE);
+  });
+
+  it("anda sem saltos a volta inteira, olha para onde deve e descansa na base", () => {
+    const t0 = 1000 * AGENTE_LOOP_MS;
+    let prev = agenteWalkAt(t0);
+    let home = 0;
+    for (let t = 100; t <= AGENTE_LOOP_MS; t += 100) {
+      const p = agenteWalkAt(t0 + t);
+      expect(Math.hypot(p.x - prev.x, p.z - prev.z)).toBeLessThan(0.1);
+      if (p.home) {
+        home += 100;
+        expect(p).toMatchObject({ ...AGENTE_BASE, yaw: base.rot });
+      }
+      prev = p;
+    }
+    expect(home).toBeGreaterThan(11_000);
+  });
+
+  it("fica na base desligado, sem notícias, pausado ou numa pergunta; anda no resto", () => {
+    expect((["off", "offline", "paused", "question"] as const).every(agenteStaysHome)).toBe(true);
+    expect((["idle", "waiting", "working"] as const).some(agenteStaysHome)).toBe(false);
   });
 });
 

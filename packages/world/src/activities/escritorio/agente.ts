@@ -1,8 +1,10 @@
+import type { Vec2 } from "../../geometry.ts";
+import { orbiPathLength, orbiPoseAt, type OrbiPose } from "../vivo/orbi.ts";
 import { escClean } from "./common.ts";
 
 /**
- * Agente de deploy do Supremacy no Dev Lab: o robô na janela norte (objeto `deploy-agent`, ao lado
- * do berço do foguete) mostra o que a fila de produção faz agora. O servidor do Space pergunta ao
+ * Agente de deploy do Supremacy no Dev Lab: o robô (a base dele é o objeto `deploy-agent`, na
+ * janela norte, ao lado do berço do foguete) anda pela sala e mostra o que a fila de produção faz agora. O servidor do Space pergunta ao
  * Supremacy (`/api/deploys/agora`, token de serviço só de leitura) e repassa. Vai só cliente, projeto,
  * horário e contagem: quem pediu o deploy não entra (presença, não vigilância).
  */
@@ -129,4 +131,57 @@ export function agentePhase(s: AgenteState | undefined): AgentePhase {
 /** "Kupper · CRM" (sem o separador quando falta um dos dois). */
 export function agenteJobName(j: { client: string; project: string }): string {
   return [j.client, j.project].filter(Boolean).join(" · ");
+}
+
+// ---- ronda pelo Dev Lab -------------------------------------------------------------------
+
+/** m/s: devagar, para dar para acompanhar e apertar E ao lado dele. */
+const WALK_SPEED = 0.9;
+/** Base (a mesma posição do objeto `deploy-agent` no mapa; o teste confere). */
+export const AGENTE_BASE: Vec2 = { x: -15.3, z: -18.1 };
+
+/** Paradas da ronda: caminho até lá, para onde olha e quanto fica (ms). A última é a base. */
+export const AGENTE_STOPS: ReadonlyArray<{ path: Vec2[]; yaw: number; stay: number }> = [
+  // racks
+  { path: [{ x: -15.3, z: -16.7 }, { x: -24.2, z: -16.7 }], yaw: -Math.PI / 2, stay: 6000 },
+  // canto dos pufes
+  { path: [{ x: -24.2, z: -12.2 }, { x: -20.8, z: -10 }], yaw: -Math.PI / 2, stay: 5000 },
+  // entre as duas ilhas de mesas
+  { path: [{ x: -19.3, z: -12.6 }], yaw: 0, stay: 5000 },
+  // botão de deploy
+  { path: [{ x: -15.6, z: -8.4 }], yaw: Math.PI / 2, stay: 5000 },
+  // mesas altas
+  { path: [{ x: -14.1, z: -12.2 }, { x: -14.1, z: -16.5 }], yaw: Math.PI / 2, stay: 5000 },
+  { path: [{ x: -15.3, z: -16.7 }, AGENTE_BASE], yaw: Math.PI, stay: 12_000 },
+];
+
+const legs = AGENTE_STOPS.map((s, i) => {
+  const from = i ? AGENTE_STOPS[i - 1]!.path.at(-1)! : AGENTE_BASE;
+  return { ...s, from, speed: WALK_SPEED, startAt: 0, walk: (orbiPathLength(from, s.path) / WALK_SPEED) * 1000 };
+});
+/** Duração de uma volta completa (ms). */
+export const AGENTE_LOOP_MS = legs.reduce((sum, l) => sum + l.walk + l.stay, 0);
+
+export interface AgentePose extends OrbiPose {
+  /** Parado na base. */
+  home: boolean;
+}
+
+/** Onde o robô está na ronda em `t` (relógio do servidor, ms): só depende da hora, então todos veem igual. */
+export function agenteWalkAt(t: number, out: AgentePose = { x: 0, z: 0, yaw: 0, moving: false, home: false }): AgentePose {
+  let left = t % AGENTE_LOOP_MS;
+  let leg = legs[0]!;
+  for (leg of legs) {
+    if (left < leg.walk + leg.stay) break;
+    left -= leg.walk + leg.stay;
+  }
+  orbiPoseAt(leg, left, out);
+  if (!out.moving) out.yaw = leg.yaw;
+  out.home = !out.moving && leg === legs.at(-1);
+  return out;
+}
+
+/** Nestes estados o robô volta para a base e fica lá (dormindo, parado ou esperando gente). */
+export function agenteStaysHome(ph: AgentePhase): boolean {
+  return ph === "off" || ph === "offline" || ph === "question" || ph === "paused";
 }

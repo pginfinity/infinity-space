@@ -10,13 +10,17 @@ import {
   AGENTE_REACT_MS,
   agenteJobName,
   agentePhase,
+  agenteStaysHome,
+  agenteWalkAt,
   type AgentePhase,
+  type AgentePose,
   type AgenteState,
   type AgenteTerminou,
   type Lens,
   type MapObject,
+  type Vec2,
 } from "@infinity/world";
-import { actState, useAct, type ActivityClient } from "../registry.ts";
+import { actState, useAct, type ActivityClient, type DynamicTarget } from "../registry.ts";
 import { Html } from "../../scene/Html.tsx";
 import { Builder, C, T as Tones, lit, mix } from "../../scene/furniture/core.ts";
 import { registerSynth, sfx } from "../../audio/sfx.ts";
@@ -24,12 +28,13 @@ import { useApp } from "../../state/store.ts";
 import { self } from "../../world/registry.ts";
 import { world } from "../../world/world.ts";
 import { burst } from "../grupo/fx.tsx";
+import { serverNow } from "../vivo/clock.ts";
 import { deferScene, focusSoon, selfNear, timeAgo, useEscape } from "./shared.tsx";
 import { tone } from "./synth.ts";
 import { T } from "./strings.ts";
 
 /**
- * Agente de deploy do Supremacy, o robô na janela norte do Dev Lab (ao lado do berço do foguete).
+ * Agente de deploy do Supremacy, o robô que anda pelo Dev Lab (a base fica na janela norte, ao lado do berço do foguete).
  * O servidor repassa o que a fila de produção faz agora; aqui o robô mostra num balão, trabalha
  * numa tela holográfica enquanto algo sobe, comemora quando termina e cochila quando está desligado.
  * E perto dele abre o cartão da fila. Também aparece no minimapa (AgenteMapLayer).
@@ -45,6 +50,11 @@ function spot(): MapObject | null {
   return spotObj;
 }
 
+/** Onde o robô está agora (escrito pela cena a cada quadro; null antes de ela montar). */
+let where: AgentePose | null = null;
+/** Posição do robô, ou a base enquanto a cena não montou. */
+const robotPos = (): Vec2 | undefined => where ?? spot()?.pos;
+
 /** Linha curta do balão: o que o robô faz agora. */
 export function agenteLine(s: AgenteState | undefined): string {
   const ph = agentePhase(s);
@@ -54,14 +64,23 @@ export function agenteLine(s: AgenteState | undefined): string {
   return T.agente.line[ph] ?? "";
 }
 
+const openCard = () => {
+  useApp.getState().togglePeople(false);
+  useAgenteUi.setState({ open: true });
+};
+const robotTarget: DynamicTarget = { key: "agente-deploy", point: { x: 0, z: 0 }, radius: 2, label: T.agente.action, run: openCard };
+
 export const agenteDeploy: ActivityClient = {
   name: "escritorio/agente",
   kinds: [AGENTE_KIND],
   objects: ["deploy-agent"],
   label: () => T.agente.action,
-  use: () => {
-    useApp.getState().togglePeople(false);
-    useAgenteUi.setState({ open: true });
+  use: openCard,
+  // Fora da base, o E vale ao lado do robô (na base, vale o objeto do mapa).
+  targets: () => {
+    if (!where || where.home) return [];
+    robotTarget.point = { x: where.x, z: where.z };
+    return [robotTarget];
   },
   onEvent: (e) => {
     if (e.ev !== "terminou") return;
@@ -69,11 +88,12 @@ export const agenteDeploy: ActivityClient = {
     react.at = performance.now();
     react.ok = d.ok;
     react.name = agenteJobName(d);
-    const o = spot();
-    if (!o) return;
-    sfx(d.ok ? "agente-ok" : "agente-falhou", { at: o.pos, range: 12, volume: 0.45 });
+    const p = robotPos();
+    if (!p) return;
+    const at = { x: p.x, z: p.z };
+    sfx(d.ok ? "agente-ok" : "agente-falhou", { at, range: 12, volume: 0.45 });
     // Confete só para quem está vendo o robô (o painel do Átrio já avisa todo mundo).
-    if (d.ok && selfNear(o.pos, 10)) burst(o.pos, 2.2, 1.1);
+    if (d.ok && selfNear(at, 10)) burst(at, 2.2, 1.1);
   },
   Overlay: AgenteOverlay,
   Scene: deferScene(AgenteScene, 1300),
@@ -94,12 +114,12 @@ function AgenteDialog() {
 
   useEffect(() => focusSoon(closeBtn.current), []);
   useEscape(close);
-  // Longe do robô, fecha.
+  // Fecha quando a pessoa sai de onde abriu (o robô continua andando enquanto ela lê).
   useEffect(() => {
+    const from = { x: self.x, z: self.z };
     const id = window.setInterval(() => {
       setNow(Date.now());
-      const o = spot();
-      if (o && !selfNear(o.pos, 4.2)) close();
+      if (!selfNear(from, 3)) close();
     }, 500);
     return () => window.clearInterval(id);
   }, []);
@@ -216,13 +236,25 @@ const MAP_EDGE: Record<AgentePhase, string> = {
  */
 export function AgenteMapLayer({ rim, parchment }: { rim: string; parchment?: boolean }) {
   const state = useAct<AgenteState>(AGENTE_ID);
+  const ref = useRef<SVGGElement>(null);
   const o = spot();
+  // Acompanha o robô fora do React, como os pontinhos das pessoas.
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      const p = robotPos();
+      if (p) ref.current?.setAttribute("transform", `translate(${p.x} ${p.z})`);
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, []);
   if (!o) return null;
   const ph = agentePhase(state);
   return (
-    <g pointerEvents="none">
+    <g ref={ref} pointerEvents="none">
       <title>{`${T.agente.name}: ${agenteLine(state)}`}</title>
-      <rect x={o.pos.x - 0.75} y={o.pos.z - 0.6} width={1.5} height={1.2} rx={0.28} fill={parchment ? rim : C.navyDeep} stroke={parchment ? "#5B3A1E" : MAP_EDGE[ph]} strokeWidth={0.34}>
+      <rect x={-0.75} y={-0.6} width={1.5} height={1.2} rx={0.28} fill={parchment ? rim : C.navyDeep} stroke={parchment ? "#5B3A1E" : MAP_EDGE[ph]} strokeWidth={0.34}>
         {ph === "working" && !parchment && <animate attributeName="stroke-opacity" values="1;0.35;1" dur="1.4s" repeatCount="indefinite" />}
       </rect>
     </g>
@@ -360,17 +392,20 @@ function AgenteScene({ lens }: { lens: Lens }) {
   const state = useAct<AgenteState>(AGENTE_ID);
   const model = useMemo(buildAgente, []);
   const label = useRef<HTMLDivElement>(null);
-  const anim = useRef({ lean: 0, sleep: 0, look: 0 });
+  const anim = useRef({ lean: 0, sleep: 0, look: 0, yaw: 0, y: 0 });
+  /** Parado na base; null até chegar o primeiro estado do servidor. */
+  const resting = useRef<boolean | null>(null);
   const o = spot();
   // Reação: o balão diz o que terminou durante a comemoração.
   const [reacting, setReacting] = useState<string | null>(null);
 
-  useEffect(() => () => model.dispose(), [model]);
-  useEffect(() => {
-    if (!o) return;
-    model.root.position.set(o.pos.x, 0.066, o.pos.z);
-    model.root.rotation.y = Math.PI - o.rot;
-  }, [model, o]);
+  useEffect(
+    () => () => {
+      model.dispose();
+      where = null;
+    },
+    [model],
+  );
 
   useFrame((_, dt) => {
     const s = actState<AgenteState>(AGENTE_ID);
@@ -381,15 +416,30 @@ function AgenteScene({ lens }: { lens: Lens }) {
     const happy = cheering && react.ok;
     const sad = cheering && !react.ok;
     const a = anim.current;
-    const asleep = ph === "off" || ph === "offline";
+
+    // Ronda: só para (ou volta a andar) quando a volta passa pela base, para nunca dar salto.
+    // shortcut: quem entra no meio de uma parada pode ver o robô em outro ponto por até uma volta;
+    // se incomodar, o servidor passa a mandar a hora em que a ronda parou.
+    const first = !where;
+    where = agenteWalkAt(serverNow(), where ?? undefined);
+    if (s && (resting.current === null || where.home)) resting.current = agenteStaysHome(ph);
+    if (o && resting.current !== false) Object.assign(where, { x: o.pos.x, z: o.pos.z, yaw: o.rot, moving: false, home: true });
+    const k = first ? 1 : 1 - Math.exp(-dt * 6);
+    a.yaw += Math.atan2(Math.sin(where.yaw - a.yaw), Math.cos(where.yaw - a.yaw)) * k;
+    // sobe na base (6,6 cm) ao chegar perto
+    a.y += ((o && Math.hypot(where.x - o.pos.x, where.z - o.pos.z) < 0.6 ? 0.066 : 0) - a.y) * k;
+    model.root.position.set(where.x, a.y, where.z);
+    model.root.rotation.y = Math.PI - a.yaw;
+
+    const asleep = where.home && (ph === "off" || ph === "offline");
     const working = ph === "working" && !cheering;
     a.sleep += ((asleep || sad ? 1 : 0) - a.sleep) * (1 - Math.exp(-dt * 2));
 
     // flutua (mais baixo e quase parado quando cochila); pula de alegria quando sobe
     const jump = happy ? Math.abs(Math.sin((since / 1000) * Math.PI * 2.2)) * 0.18 * (1 - since / AGENTE_REACT_MS) : 0;
     model.body.position.y = HOVER - a.sleep * 0.1 + Math.sin(t * 2) * 0.025 * (1 - a.sleep * 0.8) + jump;
-    // curva para a tela quando trabalha; cabeça baixa quando cochila ou não subiu
-    a.lean += ((working ? 0.12 : 0) - a.lean) * (1 - Math.exp(-dt * 4));
+    // curva para a tela quando trabalha e para a frente quando anda; cabeça baixa quando cochila ou não subiu
+    a.lean += ((working ? 0.12 : where.moving ? 0.08 : 0) - a.lean) * (1 - Math.exp(-dt * 4));
     model.body.rotation.x = a.lean;
     model.head.rotation.x = a.sleep * 0.45 + (working ? 0.2 : 0);
     // olha em volta quando está livre
@@ -437,8 +487,8 @@ function AgenteScene({ lens }: { lens: Lens }) {
     else bulb.copy(COLORS.dim);
 
     // balão com nome e linha: aparece para quem está perto (sem re-render do React)
-    if (label.current && o) {
-      const show = Math.hypot(o.pos.x - self.x, o.pos.z - self.z) < (lens === "2d" ? 12 : 9);
+    if (label.current) {
+      const show = Math.hypot(where.x - self.x, where.z - self.z) < (lens === "2d" ? 12 : 9);
       if (label.current.dataset.show !== String(show)) {
         label.current.dataset.show = String(show);
         label.current.style.opacity = show ? "1" : "0";

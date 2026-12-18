@@ -2,8 +2,9 @@ import { expect, test } from "./setup.ts";
 import { SHOTS, enter, objectOf, waitOnline, walk, type W } from "./escritorio-helpers.ts";
 
 /**
- * Agente de deploy do Supremacy: o robô fica na janela norte do Dev Lab, com o balão do que a fila
- * faz agora. A Ana (2D) chega perto, aperta E e lê o cartão da fila; o Bruno (3D) vê o robô também.
+ * Agente de deploy do Supremacy: o robô anda pelo Dev Lab (sem notícias, fica na base, na
+ * janela norte), com o balão do que a fila faz agora. A Ana (2D) chega perto da base, aperta E e lê o
+ * cartão da fila; o Bruno (3D) vê o robô também.
  * Com o Supremacy ligado no servidor (SUPREMACY_URL e SUPREMACY_SERVICE_TOKEN), o cartão traz o que
  * sobe e quantos esperam; sem ele, o robô diz que está sem notícias.
  */
@@ -22,7 +23,8 @@ test("agente de deploy: robô no Dev Lab, balão e cartão da fila", async ({ br
   await expect(a.getByText(/Ver a fila de deploy/).first()).toBeVisible({ timeout: 5000 });
   await a.waitForTimeout(800);
   await a.screenshot({ path: `${SHOTS}/escritorio-agente-2d.png` });
-  await expect(b.getByText("Agente de deploy").first()).toBeVisible({ timeout: 8000 });
+  // Na ronda ele pode estar do outro lado da sala: espera voltar.
+  await expect(b.getByText("Agente de deploy").first()).toBeVisible({ timeout: 40_000 });
   await b.waitForTimeout(800);
   await b.screenshot({ path: `${SHOTS}/escritorio-agente-3d.png` });
 
