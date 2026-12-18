@@ -25,7 +25,7 @@ const DEFS: GuideDef[] = [
   { key: "quiz", label: "Quiz Show", hint: "Suba ao púlpito e apresente", group: "Jogos", icon: Mic, types: ["lectern"] },
   { key: "desenho", label: "Desenhe e adivinhe", hint: "Nos quadros brancos", group: "Jogos", icon: PenTool, types: ["whiteboard"] },
   { key: "stop", label: "Stop", hint: "Adedonha no cavalete da copa", group: "Jogos", icon: Rows3, types: ["stop-board"] },
-  { key: "impostor", label: "Impostor na Estação", hint: "Terminal de missões", group: "Jogos", icon: Search, types: ["mission-console"] },
+  { key: "impostor", label: "Impostor na Estação", hint: "Abre a partida na nave", group: "Jogos", icon: Search, types: ["mission-console"] },
   { key: "palavra", label: "Palavra secreta", hint: "Dicas e palpites em times", group: "Jogos", icon: MessageCircleMore, types: ["word-board"] },
   { key: "hockey", label: "Hockey de mesa", hint: "Para dois, em tempo real", group: "Jogos", icon: Gamepad2, types: ["airhockey"] },
   { key: "pingue", label: "Pingue-pongue", hint: "Para dois, em tempo real", group: "Jogos", icon: Gamepad2, types: ["pingpong"] },

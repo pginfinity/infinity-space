@@ -16,7 +16,7 @@ import {
   type RemoteTrack,
   type RemoteTrackPublication,
 } from "livekit-client";
-import { dirOfYaw, hearing, type Hearing, type PrivacyRules } from "@infinity/world";
+import { SILENT, dirOfYaw, hearing, type Hearing, type PrivacyRules } from "@infinity/world";
 import { world } from "../world/world.ts";
 import { sampleRemote, self } from "../world/registry.ts";
 import { getHeading } from "../engine/movement.ts";
@@ -254,6 +254,13 @@ let megaphoneId: () => string | null = () => null;
 /** O megafone informa quem está falando para todos (a voz chega de qualquer lugar, no centro). */
 export function setMegaphone(fn: () => string | null): void {
   megaphoneId = fn;
+}
+
+let naveHearing: (id: string) => Hearing | null | undefined = () => undefined;
+
+/** O Impostor informa as vozes de quem está na nave: volume, null (não se ouve) ou undefined (os dois no escritório). */
+export function setNaveHearing(fn: (id: string) => Hearing | null | undefined): void {
+  naveHearing = fn;
 }
 
 export async function setMic(on: boolean): Promise<void> {
@@ -612,6 +619,8 @@ export function subscribedAudio(): string[] {
 export function hearingOf(id: string): Hearing | null {
   const p = sampleRemote(id);
   if (!p) return null;
+  const naNave = megaphoneId() === id ? undefined : naveHearing(id);
+  if (naNave !== undefined) return naNave ?? SILENT;
   const { map, zones } = world();
   const me = { x: self.x, z: self.z };
   const myId = useApp.getState().selfId ?? undefined;
@@ -656,7 +665,7 @@ function updateSpatial(): void {
       const dx = r.x - self.x;
       const dz = r.z - self.z;
       const d = Math.hypot(dx, dz) || 1;
-      const pan = (h.mode === "clear" && d < 1.2) || megaphoneId() === p.identity ? 0 : ((dx * right.x + dz * right.z) / d) * 0.75;
+      const pan = (h.mode === "clear" && d < 1.2) || megaphoneId() === p.identity || naveHearing(p.identity) ? 0 : ((dx * right.x + dz * right.z) / d) * 0.75;
       chain.pan.pan.setTargetAtTime(pan, c.currentTime, 0.1);
     }
   }

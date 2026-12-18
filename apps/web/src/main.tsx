@@ -17,8 +17,10 @@ if (import.meta.env.DEV) {
     import("./scene/tvs.ts"),
     import("./activities/registry.ts"),
     import("./net/session.ts"),
+    import("./activities/grupo/nave/motor.ts"),
+    import("./activities/grupo/impostorStore.ts"),
   ]).then(
-    ([store, registry, movement, interact, w, media, tvs, acts, net]) => {
+    ([store, registry, movement, interact, w, media, tvs, acts, net, nave, imp]) => {
       Object.assign(window, {
         __infinity: {
           store: store.useApp,
@@ -32,6 +34,7 @@ if (import.meta.env.DEV) {
           acts: { state: acts.useActs, send: acts.sendAct },
           // A mesma cópia do módulo que o app usa (importar /src/net/session.ts no teste pode criar outra).
           net: { sendInfo: net.sendInfo },
+          nave: { vivo: nave.nave, local: imp.useImpLocal, acoes: nave.useAcoes },
         },
       });
     },

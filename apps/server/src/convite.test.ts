@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Packr } from "msgpackr";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { CONVITE_ID, CONVITE_MAX_LINKS, CONVITE_TTL_MS, DEFAULT_LOOK, PROTOCOL_VERSION, ZoneIndex, buildStationMap, type ConviteState, type ServerMsg, type Vec2 } from "@infinity/world";
+import { CONVITE_ID, CONVITE_MAX_LINKS, CONVITE_TTL_MS, DEFAULT_LOOK, IMP_ID, PROTOCOL_VERSION, ZoneIndex, buildStationMap, type ConviteState, type ServerMsg, type Vec2 } from "@infinity/world";
 import type { Store } from "./store.ts";
 import type { ActivityHost } from "./activities/types.ts";
 import type { OfficeRoom } from "./room.ts";
@@ -193,6 +193,32 @@ describe("convidado na sala", () => {
     tick();
     tick();
     expect(g.last("convidado")?.pessoas).toEqual([]);
+  });
+
+  it("quem joga na nave do Impostor e quem ficou no escritório não se ouvem", () => {
+    const gente = ["A", "B", "C", "D"].map((n, i) => enter(n, { x: 4 + i * 0.4, z: 2.3 }));
+    const fora = enter("Fora", { x: 3.4, z: 2.3 });
+    const ids = gente.map((g) => g.id);
+    const ouvem = (p: { s: FakeSocket }) => [...p.s.last("audience")!.ids].sort();
+    tick();
+    tick();
+    tick();
+    expect(ouvem(fora)).toEqual(expect.arrayContaining(ids));
+    const manda = (op: string) => gente.forEach((g) => g.s.say({ t: "act", id: IMP_ID, op }));
+    manda("join");
+    gente[0]!.s.say({ t: "act", id: IMP_ID, op: "start" });
+    tick();
+    tick();
+    tick();
+    expect(ouvem(fora).filter((id) => ids.includes(id))).toEqual([]);
+    for (const g of gente) expect(ouvem(g)).toEqual(ids.filter((id) => id !== g.id).sort());
+    // Saiu da partida: volta a conversar com o escritório.
+    manda("leave");
+    tick();
+    tick();
+    tick();
+    expect(ouvem(fora)).toEqual(expect.arrayContaining(ids));
+    [...gente, fora].forEach((g) => g.s.close(1000));
   });
 
   it("recusado: avisa e fecha; link inválido não entra", () => {

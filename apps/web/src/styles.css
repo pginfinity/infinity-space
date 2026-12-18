@@ -85,6 +85,24 @@
 .orbi-blink { transform-box: fill-box; transform-origin: center; animation: orbi-blink 4.6s infinite; }
 .orbi-pulse { animation: orbi-pulse 2.2s ease-in-out infinite; }
 
+/* Nave do Impostor */
+@keyframes nave-abre { from { opacity: 0; transform: scale(0.97); } }
+@keyframes nave-teletransporte { 0% { opacity: 0; } 12%, 24% { opacity: 1; } 34%, 100% { opacity: 0; } }
+@keyframes nave-papel { 0%, 24% { opacity: 0; transform: translateY(10px); } 38%, 100% { opacity: 1; transform: none; } }
+@keyframes nave-alarme { 50% { opacity: 0.15; } }
+@keyframes nave-expulso { from { transform: translateX(-20vw) rotate(0); } to { transform: translateX(115vw) rotate(620deg); } }
+@keyframes nave-texto { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -2% 0 0); } }
+.nave-abre { animation: nave-abre 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
+.nave-teletransporte { pointer-events: none; opacity: 0; animation: nave-teletransporte 4.6s linear; }
+.nave-papel { animation: nave-papel 4.6s ease-out both; }
+.mini-cartao { appearance: none; }
+.mini-cartao::-webkit-slider-runnable-track { height: 92px; }
+.mini-cartao::-webkit-slider-thumb { appearance: none; width: 140px; height: 92px; }
+.mini-cartao::-moz-range-thumb { width: 140px; height: 92px; border: 0; }
+.nave-alarme { box-shadow: inset 0 0 140px rgb(255 90 78 / 0.55); animation: nave-alarme 1.4s ease-in-out infinite; }
+.nave-expulso { animation: nave-expulso 6s linear both; }
+.nave-texto { animation: nave-texto 1.8s steps(28) 1s both; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
 }

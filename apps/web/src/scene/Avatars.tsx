@@ -2,8 +2,10 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Html } from "./Html.tsx";
 import * as THREE from "three";
-import { isHeldItem, pointInPolygon, type AvatarLook, type Emote, type HeldItem, type PlayerInfo, type Vec2 } from "@infinity/world";
+import { IMP_ID, isHeldItem, pointInPolygon, type AvatarLook, type Emote, type HeldItem, type ImpState, type PlayerInfo, type Vec2 } from "@infinity/world";
 import { useApp } from "../state/store.ts";
+import { useAct } from "../activities/registry.ts";
+import { estaNaNave } from "../activities/grupo/impostorStore.ts";
 import { currentEmote, sampleRemote, self, type Pose } from "../world/registry.ts";
 import { world } from "../world/world.ts";
 import { STATUS_COLOR } from "../world/theme.ts";
@@ -19,12 +21,15 @@ import { applyGhost, avatarEffect, avatarEffectsVersion } from "../avatar/effect
 export function Avatars() {
   const players = useApp((s) => s.players);
   const selfId = useApp((s) => s.selfId);
+  const imp = useAct<ImpState>(IMP_ID);
   // as peças dos avatares chegam num arquivo só (public/avatar/kit.glb); até lá, ninguém aparece
   return (
     <Suspense fallback={null}>
-      {Object.values(players).map((p) => (
-        <AvatarView key={p.id} info={p} isSelf={p.id === selfId} />
-      ))}
+      {Object.values(players)
+        .filter((p) => !estaNaNave(imp, p.id)) // está jogando na nave do Impostor
+        .map((p) => (
+          <AvatarView key={p.id} info={p} isSelf={p.id === selfId} />
+        ))}
     </Suspense>
   );
 }

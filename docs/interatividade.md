@@ -42,7 +42,7 @@ Pronto e integrado (base em `docs/atividades.md`):
 | Auditório | **Quiz Show**: apresentador no palco, campainhas na plateia, placar ao vivo; perguntas editáveis (onboarding, cultura Infinity) | Grupo |
 | Salas de reunião | **Desenhe e adivinhe** no quadro branco | Grupo |
 | Café | **Stop / Adedonha** | Grupo |
-| Lounge | **Impostor na Estação**: dedução social com missões espalhadas pela estação | Grupo |
+| Lounge | **Impostor na Estação**: dedução social numa nave à parte (teletransporte, minijogos, sabotagens, dutos, câmeras e reunião); aberto no terminal de missões do Átrio | Grupo |
 | Marketing Studio | **Palavra secreta**: no painel de letras, quem dá as dicas vê a palavra e as proibidas e fala por voz (ou escreve); o time chuta, o outro time fiscaliza com “Proibida!”. 3 pessoas jogam num time só; com 4 ou mais, quem abriu a mesa escolhe entre dois times sorteados e todos juntos (cooperativo). Começa com 150 cartas originais em 5 temas; **Editar cartas** (perto do painel, sem partida em andamento) cria, edita e apaga cartas (palavra e 4 proibidas) e temas, salvos no servidor, com “restaurar as cartas originais”. O banco só vai para quem abre o editor; no meio da partida ninguém o recebe. No 2D, placar e tempo do painel aparecem numa etiqueta nítida acima dele, por cima de quem está na frente | Grupo |
 | Qualquer lugar | Bolinha de papel na lixeira (mira e força) com recorde do dia | 1 pessoa |
 

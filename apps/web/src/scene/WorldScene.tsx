@@ -17,6 +17,7 @@ import { useQuality } from "./quality.ts";
 import { perfFrame, perfStart } from "./perfWatch.ts";
 import { IDLE_MS, frameInterval } from "./frameRate.ts";
 import { currentEmote, remoteIds, sampleRemote, self, type Pose } from "../world/registry.ts";
+import { useNaNave } from "../activities/grupo/impostorStore.ts";
 import { useMedia } from "../media/rtc.ts";
 import { patchShadowFade, SHADOW_FADE, snapToTexels, stepSize, viewFootprint, type Footprint } from "./sunShadow.ts";
 
@@ -82,7 +83,14 @@ function BackgroundThrottle() {
   const setFrameloop = useThree((s) => s.setFrameloop);
   const invalidate = useThree((s) => s.invalidate);
   const get = useThree((s) => s.get);
+  const coberta = useNaNave();
   useEffect(() => {
+    // A nave do Impostor cobre a tela inteira: o escritório atrás não desenha.
+    // "demand" e não "never": o WarmUp do 3D religaria o desenho se achasse "never".
+    if (coberta) {
+      setFrameloop("demand");
+      return () => setFrameloop("always");
+    }
     // Testes automatizados (desenvolvimento, Chrome sem placa de vídeo, várias janelas ao mesmo tempo):
     // a cena desenha a ~12 quadros por segundo e sobra CPU para a interface responder no tempo do teste.
     // O movimento tem laço próprio (engine/movement.ts) e não depende disto.
@@ -136,7 +144,7 @@ function BackgroundThrottle() {
       window.clearInterval(timer);
       setFrameloop("always");
     };
-  }, [setFrameloop, invalidate, get]);
+  }, [setFrameloop, invalidate, get, coberta]);
   return null;
 }
 

@@ -9,11 +9,10 @@ import {
   dist,
   wallBetween,
   IMP_FIRST_TAG_MS,
-  IMP_TASK_MS,
-  impTaskSpots,
+  NAVE_ESTACOES,
   type DrawState,
   type ImpRoleEvent,
-  type ImpState,
+  type ImpVista,
   type QuizBank,
   type QuizState,
   type StopState,
@@ -22,6 +21,7 @@ import {
 import type { Activity, ActivityHost } from "../types.ts";
 import type { Store } from "../../store.ts";
 import create from "./index.ts";
+import type { ImpostorActivity } from "./impostor.ts";
 
 /** Anfitrião falso: pessoas com posição na planta real, eventos e estado gravados. */
 class Host {
@@ -376,99 +376,276 @@ describe("Stop no servidor", () => {
 });
 
 describe("Impostor na Estação no servidor", () => {
-  const imp = () => get("impostor");
-  const st = () => imp().snapshot() as ImpState;
+  const imp = () => get("impostor") as ImpostorActivity;
+  const st = () => imp().snapshot();
   const ATRIO = (i: number) => ({ x: -2 + i * 1.2, z: 7.6 });
-  const roleOf = (id: string) => h.evs("role").filter((e) => e.to?.[0] === id).at(-1)!.data as ImpRoleEvent;
+  const last = <T>(ev: string, id: string) => h.evs(ev).filter((e) => e.to?.[0] === id).at(-1)?.data as T;
+  const roleOf = (id: string) => last<ImpRoleEvent>("role", id);
+  const vista = (id: string) => last<ImpVista>("v", id);
+  const ids = ["a", "b", "c", "d"];
+
+  /** Põe a pessoa num ponto da nave sem andar até lá. */
+  const poe = (id: string, p: Vec2) => Object.assign((imp() as unknown as { corpos: Map<string, Vec2> }).corpos.get(id)!, { x: p.x, z: p.z });
+  /** Abre a partida e devolve o infiltrado e a tripulação. */
+  const abre = () => {
+    for (const id of ids) imp().handle(id, "join", {});
+    imp().handle("a", "start", {});
+    const i = ids.find((id) => roleOf(id).role === "impostor")!;
+    return { i, crew: ids.filter((id) => id !== i) as [string, string, string] };
+  };
+  /** Faz todos os passos da primeira tarefa pendente. */
+  const faz = (id: string) => {
+    const t = roleOf(id).tarefas.find((x) => x.feito < x.passos.length)!;
+    for (const e of t.passos.slice(t.feito)) {
+      poe(id, NAVE_ESTACOES[e]);
+      imp().handle(id, "abrir", { e });
+      vi.advanceTimersByTime(8000);
+      imp().handle(id, "feito", { e });
+    }
+  };
+  const congela = (i: string, alvo: string) => {
+    const p = (imp() as unknown as { corpos: Map<string, Vec2> }).corpos.get(alvo)!;
+    poe(i, p);
+    imp().handle(i, "tag", { target: alvo });
+  };
 
   beforeEach(() => {
     ["Ana", "Bruno", "Caio", "Duda"].forEach((n, i) => h.add(n[0]!.toLowerCase(), n, ATRIO(i)));
     h.add("x", "Xavier", { x: -8, z: 18 });
   });
 
-  it("partida completa: papéis privados, tarefa, congelar, reunião e vitória da tripulação", () => {
+  it("sala: só do Átrio, só quem abriu ajusta e começa; papel é segredo", () => {
     imp().handle("x", "join", {});
     expect(st().phase).toBe("idle");
-    for (const id of ["a", "b", "c", "d"]) imp().handle(id, "join", {});
-    expect(st().players).toHaveLength(4);
+    for (const id of ids) imp().handle(id, "join", {});
+    expect(new Set(st().players.map((p) => p.cor)).size).toBe(4);
+    imp().handle("b", "ajuste", { k: "tarefas", v: 3 });
+    imp().handle("a", "ajuste", { k: "tarefas", v: 99 });
+    expect(st().ajustes.tarefas).toBe(5);
+    imp().handle("a", "ajuste", { k: "tarefas", v: 3 });
     imp().handle("b", "start", {});
     expect(st().phase).toBe("lobby");
     imp().handle("a", "start", {});
-    expect(st()).toMatchObject({ phase: "playing", impostors: 1, progress: { done: 0, total: 12 } });
-    // Cada um recebe o próprio papel, só para si; o estado público não diz quem é.
-    const roles = Object.fromEntries(["a", "b", "c", "d"].map((id) => [id, roleOf(id)]));
-    const impostor = Object.keys(roles).find((id) => roles[id]!.role === "impostor")!;
-    const crew = Object.keys(roles).filter((id) => id !== impostor);
-    expect(crew).toHaveLength(3);
-    expect(JSON.stringify(st())).not.toContain("impostor\"");
-
-    // Tarefa: precisa estar perto e esperar o tempo.
-    const spots = new Map(impTaskSpots(h.map, h.nav).map((s) => [s.id, s]));
-    const [c1, c2, c3] = crew as [string, string, string];
-    const task = roles[c1]!.tasks[0]!;
-    imp().handle(c1, "taskStart", { task });
-    vi.advanceTimersByTime(IMP_TASK_MS);
-    imp().handle(c1, "taskDone", { task });
-    expect(st().progress.done).toBe(0); // estava longe
-    h.pos.set(c1, spots.get(task)!.point);
-    imp().handle(c1, "taskStart", { task });
-    vi.advanceTimersByTime(800);
-    imp().handle(c1, "taskDone", { task });
-    expect(st().progress.done).toBe(0); // cedo demais
-    vi.advanceTimersByTime(IMP_TASK_MS);
-    imp().handle(c1, "taskDone", { task });
-    expect(st().progress.done).toBe(1);
-    expect(h.evs("task").at(-1)).toMatchObject({ to: [c1] });
-
-    // Congelar: só o infiltrado, perto, depois da espera inicial.
-    h.pos.set(impostor, { ...h.pos.get(c2)!, x: h.pos.get(c2)!.x + 0.8 });
-    imp().handle(impostor, "tag", { target: c2 });
-    expect(st().frozen).toHaveLength(0);
-    imp().handle(c3, "tag", { target: c2 });
-    vi.advanceTimersByTime(IMP_FIRST_TAG_MS);
-    imp().handle(impostor, "tag", { target: c2 });
-    expect(st().frozen.map((f) => f.id)).toEqual([c2]);
-    expect(h.evs("tagged").at(-1)).toMatchObject({ to: [c2] });
-
-    // Reportar: perto do congelado; congelado não reporta nem vota.
-    imp().handle(c2, "report", { body: c2 });
-    expect(st().phase).toBe("playing");
-    h.pos.set(c3, { ...h.pos.get(c2)!, z: h.pos.get(c2)!.z - 1 });
-    imp().handle(c3, "report", { body: c2 });
-    expect(st()).toMatchObject({ phase: "meeting", meeting: { reason: "report" } });
-    imp().handle(c3, "chat", { text: "Vi alguém perto do café!" });
-    imp().handle(c2, "chat", { text: "fantasma falando" });
-    expect(st().meeting!.chat.map((m) => m.text)).toEqual(["Vi alguém perto do café!"]);
-    imp().handle(c2, "vote", { target: impostor });
-    imp().handle(c1, "vote", { target: impostor });
-    imp().handle(c3, "vote", { target: impostor });
-    imp().handle(impostor, "vote", { target: "skip" });
-    expect(st()).toMatchObject({ phase: "result", result: { wasImpostor: true } });
-    advance(7000);
-    expect(st()).toMatchObject({ phase: "final", final: { winner: "crew" } });
+    expect(st()).toMatchObject({ phase: "playing", impostors: 1, progress: { done: 0, total: 9 } });
+    expect(ids.filter((id) => roleOf(id).role === "impostor")).toHaveLength(1);
+    expect(JSON.stringify(st())).not.toContain('"impostor"');
+    expect([imp().naNave("a"), imp().naNave("x")]).toEqual([true, false]);
   });
 
-  it("infiltrados vencem quando ficam em igual número", () => {
-    for (const id of ["a", "b", "c", "d"]) imp().handle(id, "join", {});
-    imp().handle("a", "start", {});
-    const ids = ["a", "b", "c", "d"];
-    const impostor = ids.find((id) => roleOf(id).role === "impostor")!;
-    const crew = ids.filter((id) => id !== impostor);
+  it("tarefa: perto, sem pressa, e a última da tripulação vence", () => {
+    const { crew } = abre();
+    const [c1] = crew;
+    const e = roleOf(c1).tarefas[0]!.passos[0]!;
+    poe(c1, { x: 2.5, z: 13 });
+    imp().handle(c1, "abrir", { e });
+    vi.advanceTimersByTime(8000);
+    imp().handle(c1, "feito", { e });
+    expect(roleOf(c1).tarefas[0]!.feito).toBe(0);
+    poe(c1, NAVE_ESTACOES[e]);
+    imp().handle(c1, "abrir", { e });
+    imp().handle(c1, "feito", { e });
+    expect(roleOf(c1).tarefas[0]!.feito).toBe(0);
+    for (const c of crew) for (let n = 0; n < 5; n++) faz(c);
+    expect(st()).toMatchObject({ phase: "final", final: { winner: "crew", motivo: "tarefas" } });
+  });
+
+  it("andar: parede e velocidade seguram o vivo; o congelado atravessa", () => {
+    const { i, crew } = abre();
+    const [c1] = crew;
+    const onde = () => last<Vec2>("pos", c1);
+    poe(c1, { x: 26.5, z: 10 });
+    vi.advanceTimersByTime(1000);
+    imp().handle(c1, "pos", { x: 25.5, z: 10, f: 1 });
+    expect(onde()).toEqual({ x: 26.5, z: 10 });
+    imp().handle(c1, "pos", { x: 32, z: 10.5, f: 1 });
+    expect(onde()).toEqual({ x: 26.5, z: 10 });
     vi.advanceTimersByTime(IMP_FIRST_TAG_MS);
-    h.pos.set(impostor, h.pos.get(crew[0]!)!);
-    imp().handle(impostor, "tag", { target: crew[0] });
-    // Reunião de emergência sem ninguém sair (todos pulam).
-    imp().handle(crew[1]!, "emergency", {});
-    for (const id of [crew[1]!, crew[2]!, impostor]) imp().handle(id, "vote", { target: "skip" });
-    expect(st().result).toMatchObject({ ejected: null });
+    congela(i, c1);
+    vi.advanceTimersByTime(1000);
+    h.events = [];
+    imp().handle(c1, "pos", { x: 24, z: 10, f: 1 });
+    expect(onde()).toBeUndefined();
+    tick();
+    expect(vista(i).p.map((p) => p[0])).not.toContain(c1);
+  });
+
+  it("visão e voz: parede esconde; congelar é segredo até a reunião e cala a pessoa", () => {
+    const { i, crew } = abre();
+    const [c1, c2, c3] = crew;
+    poe(c1, { x: 27, z: 10 });
+    poe(c2, { x: 23, z: 12 });
+    poe(c3, { x: 27, z: 8 });
+    poe(i, { x: 2.5, z: 13 });
+    tick();
+    expect(vista(c1).p.map((p) => p[0])).toEqual([c3]);
+    expect([imp().ouveNaNave(c1, c3), imp().ouveNaNave(i, c3)]).toEqual([true, false]);
+
+    vi.advanceTimersByTime(IMP_FIRST_TAG_MS - 100);
+    congela(i, c1);
+    expect(roleOf(c1).alive).toBe(true); // ainda na espera inicial
+    vi.advanceTimersByTime(200);
+    imp().handle(c2, "tag", { target: c1 });
+    congela(i, c1);
+    expect(roleOf(c1).alive).toBe(false);
+    expect(st().players.every((p) => p.alive)).toBe(true);
+    expect([imp().ouveNaNave(c3, c1), imp().ouveNaNave(c1, c3)]).toEqual([false, true]);
+    tick();
+    expect(vista(c3).b.map((b) => b[0])).toEqual([c1]);
+    expect(vista(c2).b).toEqual([]);
+
+    imp().handle(c2, "report", { body: c1 });
+    expect(st().phase).toBe("playing");
+    imp().handle(c3, "report", { body: c1 });
+    expect(st()).toMatchObject({ phase: "meeting", meeting: { reason: "report", votando: false } });
+    expect(st().players.find((p) => p.id === c1)!.alive).toBe(false);
+    expect([imp().ouveNaNave(i, c3), imp().ouveNaNave(c3, c1)]).toEqual([true, false]);
+    // Conversa: a do congelado vai só para congelados.
+    imp().handle(c3, "chat", { text: "Vi alguém no duto!" });
+    imp().handle(c1, "chat", { text: "fantasma falando" });
+    expect(st().meeting!.chat.map((m) => m.text)).toEqual(["Vi alguém no duto!"]);
+    expect(h.evs("fantasmas").at(-1)).toMatchObject({ to: [c1] });
+    // Voto só depois da conversa.
+    imp().handle(c2, "vote", { target: i });
+    advance(15_000);
+    expect(st()).toMatchObject({ left: 60_000, meeting: { votando: true } });
+    for (const id of crew) imp().handle(id, "vote", { target: i });
+    expect(st().phase).toBe("meeting");
+    imp().handle(i, "vote", { target: "skip" });
+    expect(st()).toMatchObject({ phase: "result", result: { wasImpostor: true, restam: 0 } });
+    expect(st().result!.votos).toHaveLength(3);
     advance(7000);
+    expect(st()).toMatchObject({ phase: "final", final: { winner: "crew", motivo: "votos", impostors: [i] } });
+    expect(imp().ouveNaNave(c3, c1)).toBe(true);
+  });
+
+  it("emergência: só no botão, espera 30 s no começo e depois de cada reunião, uma por pessoa", () => {
+    const { crew } = abre();
+    const [c1, c2] = crew;
+    const chama = (id: string) => imp().handle(id, "emergency", {});
+    advance(29_000);
+    chama(c1);
+    expect(st()).toMatchObject({ phase: "playing", emergenciaEm: 1000 });
+    advance(1000);
+    poe(c1, { x: 2.5, z: 13 });
+    chama(c1);
     expect(st().phase).toBe("playing");
-    // Segunda chamada de emergência da mesma pessoa não vale.
-    imp().handle(crew[1]!, "emergency", {});
+    poe(c1, { x: 33, z: 8 });
+    chama(c1);
+    expect(st()).toMatchObject({ phase: "meeting", meeting: { reason: "emergency" } });
+    advance(15_000);
+    advance(60_000);
+    expect(st()).toMatchObject({ phase: "result", result: { ejected: null } });
+    advance(7000);
+    expect(st()).toMatchObject({ phase: "playing", emergenciaEm: 30_000 });
+    chama(c2);
     expect(st().phase).toBe("playing");
-    vi.advanceTimersByTime(30_000);
-    h.pos.set(impostor, h.pos.get(crew[1]!)!);
-    imp().handle(impostor, "tag", { target: crew[1] });
-    expect(st()).toMatchObject({ phase: "final", final: { winner: "impostor" } });
+    advance(30_000);
+    chama(c1);
+    expect(st().phase).toBe("playing");
+    chama(c2);
+    expect(st().phase).toBe("meeting");
+  });
+
+  it("sabotagem: oxigênio pede dois painéis, núcleo pede duas pessoas, e o tempo derruba a nave", () => {
+    const { i, crew } = abre();
+    const [c1, c2] = crew;
+    const sab = (tipo: string, quem = i) => imp().handle(quem, "sabotar", { tipo });
+    sab("oxigenio");
+    expect(st().sabotagem).toBeNull();
+    advance(30_000);
+    sab("oxigenio", c1);
+    expect(st().sabotagem).toBeNull();
+    sab("oxigenio");
+    expect(st().sabotagem).toMatchObject({ tipo: "oxigenio", left: 45_000 });
+    // Botão de emergência não vale durante sabotagem.
+    poe(c1, { x: 33, z: 8 });
+    imp().handle(c1, "emergency", {});
+    expect(st().phase).toBe("playing");
+    for (const e of ["ox-o2", "co-o2"] as const) {
+      expect(st().sabotagem).not.toBeNull();
+      poe(c1, NAVE_ESTACOES[e]);
+      imp().handle(c1, "abrir", { e });
+      vi.advanceTimersByTime(1000);
+      imp().handle(c1, "feito", { e });
+    }
+    expect(st().sabotagem).toBeNull();
+
+    advance(30_000);
+    sab("nucleo");
+    poe(c1, NAVE_ESTACOES["nu-a"]);
+    poe(c2, NAVE_ESTACOES["nu-b"]);
+    imp().handle(c1, "segurar", { e: "nu-a", on: true });
+    poe(c1, { x: 2.5, z: 14.5 });
+    tick();
+    imp().handle(c2, "segurar", { e: "nu-b", on: true });
+    expect(st().sabotagem!.prontos).toEqual(["nu-b"]);
+    poe(c1, NAVE_ESTACOES["nu-a"]);
+    imp().handle(c1, "segurar", { e: "nu-a", on: true });
+    expect(st().sabotagem).toBeNull();
+
+    advance(30_000);
+    sab("luz");
+    poe(c1, { x: 30, z: 11 });
+    poe(c2, { x: 33, z: 11 });
+    poe(i, { x: 36, z: 11 });
+    tick();
+    expect(vista(c1).p).toEqual([]);
+    expect(vista(i).p.map((p) => p[0])).toContain(c2);
+    poe(c1, NAVE_ESTACOES["en-luz"]);
+    imp().handle(c1, "abrir", { e: "en-luz" });
+    vi.advanceTimersByTime(1000);
+    imp().handle(c1, "feito", { e: "en-luz" });
+    advance(30_000);
+    sab("nucleo");
+    advance(45_000);
+    expect(st()).toMatchObject({ phase: "final", final: { winner: "impostor", motivo: "nucleo" } });
+  });
+
+  it("dutos, portas e câmeras", () => {
+    const { i, crew } = abre();
+    const [c1, c2] = crew;
+    const duto = (quem: string, id: string | null) => imp().handle(quem, "duto", { id });
+    poe(c1, { x: 38, z: 10.9 });
+    duto(c1, "refeitorio");
+    expect(roleOf(c1).duto).toBeNull();
+    poe(i, { x: 38, z: 10.9 });
+    duto(i, "refeitorio");
+    expect(roleOf(i).duto).toBe("refeitorio");
+    tick();
+    expect(vista(c1).p.map((p) => p[0])).not.toContain(i);
+    duto(i, "vigia"); // outra rede
+    expect(roleOf(i).duto).toBe("refeitorio");
+    duto(i, "controle");
+    duto(i, null);
+    expect(last<Vec2>("pos", i)).toMatchObject({ x: 36.8, z: 20.3 });
+
+    imp().handle(i, "porta", { sala: "enfermaria" });
+    expect(st().portas).toEqual(["enfermaria"]);
+    poe(c1, { x: 21, z: 9.5 });
+    vi.advanceTimersByTime(1000);
+    imp().handle(c1, "pos", { x: 21, z: 10.5 });
+    expect(last<Vec2>("pos", c1)).toEqual({ x: 21, z: 9.5 });
+    advance(10_000);
+    expect(st().portas).toEqual([]);
+
+    poe(c2, NAVE_ESTACOES["vi-cameras"]);
+    imp().handle(c2, "ver", { o: "cameras" });
+    poe(c1, { x: 20, z: 6 });
+    tick();
+    expect(vista(c2).cam!.p.map((p) => p[0])).toEqual([c1]);
+    expect(vista(c1).c).toBe(true);
+  });
+
+  it("infiltrados vencem quando ficam em igual número, e quem sai deixa de contar", () => {
+    const { i, crew } = abre();
+    vi.advanceTimersByTime(IMP_FIRST_TAG_MS);
+    congela(i, crew[0]);
+    expect(st().phase).toBe("playing");
+    imp().leave!(crew[1]);
+    expect(st()).toMatchObject({ phase: "final", final: { winner: "impostor", motivo: "congelados" } });
+    imp().handle(i, "again", {});
+    expect(st()).toMatchObject({ phase: "lobby" });
+    expect(st().players.map((p) => p.id)).not.toContain(crew[1]);
+    expect(imp().naNave(i)).toBe(false);
   });
 });

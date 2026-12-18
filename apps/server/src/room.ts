@@ -36,7 +36,8 @@ import { ActivitiesManager } from "./activities/manager.ts";
 import type { Activity } from "./activities/types.ts";
 import { DATA_DIR, Store } from "./store.ts";
 import { RecordingActivity } from "./recording/manager.ts";
-import { CONVITE_MAX_WAITING, MEGAFONE_ID, PORTAS_ID, audienceOf, type AudiencePerson, type MegafoneState, type PrivacyRules, type Zone } from "@infinity/world";
+import { CONVITE_MAX_WAITING, IMP_ID, MEGAFONE_ID, PORTAS_ID, audienceOf, type AudiencePerson, type MegafoneState, type PrivacyRules, type Zone } from "@infinity/world";
+import type { NaveVoz } from "./activities/grupo/impostor.ts";
 import type { PrivacySource } from "./activities/portas/index.ts";
 import { ConviteActivity } from "./convite.ts";
 
@@ -156,6 +157,7 @@ export class OfficeRoom {
   private recording: RecordingActivity | null = null;
   /** Privacidade de conversa (pacote portas): portas fechadas, rodas e sussurros. */
   private privacy: PrivacySource | null = null;
+  private nave: NaveVoz | null = null;
   /** Convites de cliente para reuniões (só no escritório, não na sala de treino). */
   private convites: ConviteActivity | null = null;
   private readonly waiting = new Map<string, Waiting>();
@@ -177,6 +179,7 @@ export class OfficeRoom {
       const [conv] = this.acts.add((host) => [new ConviteActivity(host, { admit: (pid) => this.admitGuest(pid), refuse: (pid) => this.refuseGuest(pid) })], "convite");
       this.convites = conv as ConviteActivity;
     }
+    this.nave = (this.acts.get(IMP_ID) as unknown as NaveVoz | undefined) ?? null;
     // Portas, roda fechada e sussurro: entram na audição e na validação de pose.
     const portas = this.acts.get(PORTAS_ID) as Partial<PrivacySource> | undefined;
     if (portas?.privacy && portas.mayStand && portas.exitOf && portas.onPrivacyChange) {
@@ -539,6 +542,7 @@ export class OfficeRoom {
     const mega = this.megaphoneId();
     const megaOpts = { ...opts, megaphone: true };
     const outsider = (id: string) => !this.members.get(id)?.guest;
+    const foraDaNave = (id: string) => !this.nave?.naNave(id);
     list.forEach((speaker, i) => {
       let { voice, sight } = audienceOf(this.map.walls, people, people[i]!, speaker.info.id === mega ? megaOpts : opts);
       // O megafone é aviso interno: não chega ao convidado.
@@ -546,6 +550,13 @@ export class OfficeRoom {
         const same = sight === voice;
         voice = voice.filter(outsider);
         sight = same ? voice : sight.filter(outsider);
+      }
+      if (this.nave?.naNave(speaker.info.id)) voice = sight = this.vozNaNave(speaker.info.id);
+      // Quem está na nave do Impostor não ouve o escritório (só o megafone, que é aviso).
+      else if (speaker.info.id !== mega) {
+        const same = sight === voice;
+        voice = voice.filter(foraDaNave);
+        sight = same ? voice : sight.filter(foraDaNave);
       }
       // Sussurro: a voz vai só para uma pessoa, mas o vídeo e a tela continuam para quem já via.
       // Vai antes da lista de voz, para o vídeo dos outros não piscar na troca.
@@ -587,13 +598,20 @@ export class OfficeRoom {
     return { ...p, doors };
   }
 
+  /** Quem ouve esta pessoa dentro da nave do Impostor (o sussurro continua valendo só para o escolhido). */
+  private vozNaNave(id: string): string[] {
+    const so = this.privacy?.privacy()?.whispers?.get(id);
+    return [...this.members.keys()].filter((x) => x !== id && this.nave!.naNave(x) && (so === undefined || so === x) && this.nave!.ouveNaNave(x, id)).sort();
+  }
+
   /** Quem ouve a voz desta pessoa agora (mesma regra das listas de áudio, sem o gravador). */
   private hearersOf(id: string): string[] {
+    if (this.nave?.naNave(id)) return this.vozNaNave(id);
     const list = [...this.members.values()];
     const people: AudiencePerson[] = list.map((m) => ({ id: m.info.id, pos: { x: m.x, z: m.z }, zone: this.zones.zoneAt({ x: m.x, z: m.z }) }));
     const speaker = people.find((p) => p.id === id);
     if (!speaker) return [];
-    return audienceOf(this.map.walls, people, speaker, { privacy: this.rules(), megaphone: id === this.megaphoneId() }).voice;
+    return audienceOf(this.map.walls, people, speaker, { privacy: this.rules(), megaphone: id === this.megaphoneId() }).voice.filter((x) => id === this.megaphoneId() || !this.nave?.naNave(x));
   }
 
   /** Quem está com o megafone do gestor ligado (a voz chega a todas as áreas). */

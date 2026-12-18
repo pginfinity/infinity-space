@@ -179,6 +179,45 @@ registerSynth("imp-reuniao", (c, out) => {
   }
 });
 
+registerSynth("imp-teletransporte", (c, out) => {
+  const t = c.currentTime;
+  note(c, out, 180, t, 1.1, 0.16, "sawtooth", 1400);
+  note(c, out, 360, t + 0.1, 1, 0.1, "sine", 2400);
+  noise(c, out, t + 0.7, 0.5, 0.14, 3000, 0.8);
+});
+
+registerSynth("imp-alarme", (c, out) => {
+  const t = c.currentTime;
+  note(c, out, 520, t, 0.45, 0.13, "triangle", 780);
+  note(c, out, 520, t + 0.5, 0.45, 0.13, "triangle", 780);
+});
+
+registerSynth("imp-porta", (c, out) => {
+  const t = c.currentTime;
+  noise(c, out, t, 0.25, 0.25, 900, 1);
+  note(c, out, 90, t + 0.18, 0.3, 0.3, "sine", 55);
+});
+
+registerSynth("imp-duto", (c, out) => {
+  const t = c.currentTime;
+  noise(c, out, t, 0.18, 0.22, 1800, 2);
+  note(c, out, 240, t + 0.08, 0.22, 0.12, "triangle", 150);
+});
+
+registerSynth("imp-tique", (c, out) => note(c, out, 880, c.currentTime, 0.07, 0.12, "triangle", 990));
+
+registerSynth("imp-erro", (c, out) => {
+  const t = c.currentTime;
+  note(c, out, 220, t, 0.14, 0.14, "square", 190);
+  note(c, out, 165, t + 0.14, 0.2, 0.14, "square", 140);
+});
+
+registerSynth("imp-expulso", (c, out) => {
+  const t = c.currentTime;
+  noise(c, out, t, 1.6, 0.18, 500, 0.6, "lowpass");
+  note(c, out, 440, t + 0.1, 2, 0.1, "sine", 70);
+});
+
 registerSynth("palavra-proibida", (c, out) => {
   const t = c.currentTime;
   // apito de juiz curto e duas notas descendo: "epa!"

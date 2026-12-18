@@ -27,7 +27,9 @@ import {
 } from "./draw.ts";
 import { buildStationMap } from "../../map/estacao.ts";
 import { NavGrid } from "../../nav.ts";
-import { impImpostorCount, impPickImpostors, impPickTasks, impTally, impTaskSpots, impWinner } from "./impostor.ts";
+import { impImpostorCount, impPickImpostors, impSorteiaTarefas, impTally, impVe, impVoz, impWinner } from "./impostor.ts";
+import { NAVE_DUTOS, NAVE_ESTACOES, NAVE_PAREDES, NAVE_PORTAS, NAVE_USAR, estacao, naveLivre, naveLugar, navePasso, naveSala, naveVisao } from "./nave.ts";
+import { wallBetween } from "../../audio.ts";
 import { STOP_LETTERS, stopCleanCategories, stopDrawLetter, stopFitsLetter, stopScore, stopVotesNeeded } from "./stop.ts";
 
 describe("grupo: utilidades", () => {
@@ -231,27 +233,76 @@ describe("Stop", () => {
 });
 
 describe("Impostor na Estação", () => {
-  const map = buildStationMap();
-  const nav = NavGrid.fromMap(map);
-  const spots = impTaskSpots(map, nav);
-
-  it("tarefas espalhadas pela estação, com ponto andável", () => {
-    expect(spots.length).toBeGreaterThanOrEqual(12);
-    expect(new Set(spots.map((s) => s.zone)).size).toBeGreaterThanOrEqual(6);
-    for (const s of spots) expect(nav.isWalkable(s.point)).toBe(true);
+  it("sorteio: um infiltrado (dois com 7+), nunca metade do grupo", () => {
+    expect([4, 7, 4, 10].map((n, i) => impImpostorCount(n, [0, 0, 3, 3][i]))).toEqual([1, 2, 1, 3]);
+    const imps = impPickImpostors(["a", "b", "c", "d", "e", "f", "g"], grupoRng(5));
+    expect(new Set(imps).size).toBe(2);
   });
 
-  it("sorteio: um infiltrado (dois com 7+) e tarefas em salas diferentes", () => {
-    expect(impImpostorCount(4)).toBe(1);
-    expect(impImpostorCount(7)).toBe(2);
-    const ids = ["a", "b", "c", "d", "e", "f", "g"];
-    const imps = impPickImpostors(ids, grupoRng(5));
-    expect(imps).toHaveLength(2);
-    expect(new Set(imps).size).toBe(2);
-    const tasks = impPickTasks(spots, 4, grupoRng(2));
-    expect(new Set(tasks).size).toBe(4);
-    const zones = tasks.map((t) => spots.find((s) => s.id === t)!.zone);
-    expect(new Set(zones).size).toBe(4);
+  it("tarefas: a comum é igual para todos e cada passo cai numa estação da nave", () => {
+    const t = impSorteiaTarefas(6, 5, grupoRng(2));
+    expect(new Set(t.map((l) => l[0]!.id)).size).toBe(1);
+    for (const l of t) {
+      expect(new Set(l.map((x) => x.id)).size).toBe(5);
+      for (const x of l) for (const p of x.passos) expect(estacao(p)).toBeDefined();
+    }
+  });
+
+  it("nave: dá para chegar andando a todas as estações, dutos, portas e ao botão", () => {
+    const P = 0.25;
+    const k = (x: number, z: number) => `${x},${z}`;
+    const start = naveLugar(0, 4);
+    const fila: [number, number][] = [[Math.round(start.x / P), Math.round(start.z / P)]];
+    const visto = new Set(fila.map(([x, z]) => k(x, z)));
+    for (const [x, z] of fila)
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const c = { x: (x + dx) * P, z: (z + dz) * P };
+        if (visto.has(k(x + dx, z + dz)) || !navePasso({ x: x * P, z: z * P }, c)) continue;
+        visto.add(k(x + dx, z + dz));
+        fila.push([x + dx, z + dz]);
+      }
+    const chega = (p: { x: number; z: number }, r: number) =>
+      fila.some(([x, z]) => Math.hypot(x * P - p.x, z * P - p.z) <= r && !wallBetween(NAVE_PAREDES, { x: x * P, z: z * P }, p));
+    for (const [id, p] of Object.entries(NAVE_ESTACOES)) {
+      expect(chega(p, NAVE_USAR - 0.3), id).toBe(true);
+      expect(naveSala(p)?.id, id).toBe(p.sala);
+    }
+    for (const d of NAVE_DUTOS) {
+      expect(naveLivre(d), `duto ${d.id}`).toBe(true);
+      expect(chega(d, 0.5), `duto ${d.id}`).toBe(true);
+    }
+    for (let i = 0; i < 10; i++) expect(naveLivre(naveLugar(i, 10))).toBe(true);
+    // As portas fecham o vão inteiro: ninguém passa.
+    for (const [sala, portas] of Object.entries(NAVE_PORTAS))
+      for (const [a, b] of portas) {
+        const m = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+        const [de, para] = a.x === b.x ? [{ x: m.x - 0.6, z: m.z }, { x: m.x + 0.6, z: m.z }] : [{ x: m.x, z: m.z - 0.6 }, { x: m.x, z: m.z + 0.6 }];
+        expect(navePasso(de, para), sala).toBe(true);
+        expect(navePasso(de, para, [sala]), sala).toBe(false);
+      }
+  });
+
+  it("visão: limitada pelo alcance e cortada pelas paredes", () => {
+    expect(impVe({ x: 30, z: 6 }, { x: 33, z: 6 }, 5, NAVE_PAREDES)).toBe(true);
+    expect(impVe({ x: 27, z: 6 }, { x: 33, z: 6 }, 5, NAVE_PAREDES)).toBe(false);
+    // Refeitório e corredor da enfermaria: perto, com parede no meio.
+    expect(impVe({ x: 27, z: 10 }, { x: 23, z: 12 }, 5, NAVE_PAREDES)).toBe(false);
+    // Nada do contorno fica atrás de parede.
+    const o = { x: 27, z: 10 };
+    const contorno = naveVisao(o, 5.5, NAVE_PAREDES);
+    for (const p of contorno) expect(wallBetween(NAVE_PAREDES, o, { x: o.x + (p.x - o.x) * 0.995, z: o.z + (p.z - o.z) * 0.995 })).toBe(false);
+  });
+
+  it("voz: congelado só é ouvido por congelado; vivo, por perto na nave e por todos na reunião", () => {
+    const vivo = (x: number, z: number) => ({ x, z, alive: true });
+    const gelo = { x: 33, z: 9, alive: false };
+    const P = NAVE_PAREDES;
+    expect(impVoz(vivo(33, 9), gelo, true, P).gain).toBe(0);
+    expect(impVoz(vivo(33, 9), gelo, false, P).gain).toBe(0);
+    expect(impVoz({ ...gelo, x: 2, z: 14 }, gelo, true, P).gain).toBe(1);
+    expect(impVoz(gelo, vivo(33, 8), true, P).gain).toBe(1);
+    expect(impVoz(vivo(2, 14), vivo(33, 8), true, P).gain).toBe(0);
+    expect(impVoz(vivo(2, 14), vivo(33, 8), false, P).gain).toBe(1);
   });
 
   it("votação: maioria tira; empate ou pular não tira ninguém", () => {

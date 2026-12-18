@@ -15,6 +15,13 @@
   "imp-papel": { "prompt": "Short suspenseful reveal sting for a secret role in a social deduction game, low synth swell with a soft hit, mysterious but friendly", "seconds": 2 },
   "imp-congelar": { "prompt": "Playful freezing sound, quick icy crackle and shimmering chime, like something turning into ice, cartoon style", "seconds": 1.2 },
   "imp-reuniao": { "prompt": "Emergency meeting alarm for a space station game, two-tone synth siren repeated twice, urgent but not harsh", "seconds": 1.8 },
+  "imp-teletransporte": { "prompt": "Sci-fi teleport, rising shimmering synth sweep ending in a soft airy burst, friendly game style", "seconds": 1.5 },
+  "imp-alarme": { "prompt": "Soft spaceship warning alarm, two rising synth tones, urgent but gentle", "seconds": 1 },
+  "imp-porta": { "prompt": "Heavy spaceship sliding door slamming shut, short hiss and low thud", "seconds": 0.8 },
+  "imp-duto": { "prompt": "Metal vent grate opening and closing quickly, light and cartoonish", "seconds": 0.5 },
+  "imp-tique": { "prompt": "Tiny soft interface click, clean synth tick", "seconds": 0.5 },
+  "imp-erro": { "prompt": "Short friendly error buzz, two low notes", "seconds": 0.5 },
+  "imp-expulso": { "prompt": "Airlock release and something drifting away into space, descending whistle fading out", "seconds": 2.2 },
   "palavra-proibida": { "prompt": "Short playful referee whistle followed by two descending soft synth notes, meaning a forbidden word was said in a party word game, friendly not harsh", "seconds": 0.8 },
   "palavra-pular": { "prompt": "Quick card flip swoosh with a tiny light chime, skipping to the next card in a word game", "seconds": 0.5 }
 }
