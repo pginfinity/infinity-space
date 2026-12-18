@@ -13,7 +13,8 @@ const cache = new Map<string, THREE.CanvasTexture>();
 
 /** Textura do rosto para um visual e uma expressão (em cache; compartilhada entre avatares iguais). */
 export function faceTexture(look: AvatarLook, expr: Expression): THREE.CanvasTexture {
-  const key = `${look.eyes}|${look.brows}|${look.mouth}|${look.facial}|${look.hairColor}|${look.skin}|${expr}`;
+  const mask = look.acc.includes(MASK);
+  const key = `${look.eyes}|${look.brows}|${look.mouth}|${look.facial}|${look.hairColor}|${look.skin}|${expr}|${mask ? look.accColor : ""}`;
   let tex = cache.get(key);
   if (tex) return tex;
   const canvas = document.createElement("canvas");
@@ -29,6 +30,8 @@ export function faceTexture(look: AvatarLook, expr: Expression): THREE.CanvasTex
 }
 
 const INK = "#1B1714";
+/** Acessório "Máscara de herói" (catalog.ts): desenhada no rosto, por baixo dos olhos. */
+const MASK = 11;
 
 function draw(g: CanvasRenderingContext2D, look: AvatarLook, expr: Expression): void {
   g.clearRect(0, 0, SIZE, SIZE);
@@ -44,6 +47,32 @@ function draw(g: CanvasRenderingContext2D, look: AvatarLook, expr: Expression): 
     g.beginPath();
     g.ellipse(cx + s * 62, 158, 20, 12, 0, 0, Math.PI * 2);
     g.fill();
+  }
+
+  // Nariz: só uma sombra leve, para o rosto não ficar chapado.
+  g.fillStyle = "rgba(120, 60, 40, 0.18)";
+  g.beginPath();
+  g.ellipse(cx, 148, 7, 5, 0, 0, Math.PI * 2);
+  g.fill();
+
+  // Máscara de herói: faixa com as pontas puxadas para os lados.
+  if (look.acc.includes(MASK)) {
+    g.fillStyle = look.accColor;
+    g.beginPath();
+    g.moveTo(cx - 92, eyeY - 30);
+    g.quadraticCurveTo(cx, eyeY - 44, cx + 92, eyeY - 30);
+    g.lineTo(cx + 78, eyeY + 18);
+    g.quadraticCurveTo(cx + 40, eyeY + 30, cx + 6, eyeY + 14);
+    g.lineTo(cx - 6, eyeY + 14);
+    g.quadraticCurveTo(cx - 40, eyeY + 30, cx - 78, eyeY + 18);
+    g.closePath();
+    g.fill();
+    g.fillStyle = "#FFFFFF";
+    for (const s of [-1, 1]) {
+      g.beginPath();
+      g.ellipse(cx + s * eyeDX, eyeY, 19, 15, 0, 0, Math.PI * 2);
+      g.fill();
+    }
   }
 
   // Barba (por baixo da boca).

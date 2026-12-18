@@ -30,13 +30,13 @@ function randomLook(): AvatarLook {
   if (Math.random() < 0.3) acc.push(8);
   return {
     skin: pick(SKIN_TONES),
-    hair: Math.floor(Math.random() * HAIR_STYLES.length),
+    hair: Math.floor(Math.random() * 12), // sorteio só entre os cortes do dia a dia (sem os de fantasia)
     hairColor: pick(HAIR_COLORS.slice(0, 9)),
     eyes: Math.floor(Math.random() * EYE_STYLES.length),
     brows: Math.floor(Math.random() * 3),
     mouth: Math.floor(Math.random() * MOUTH_STYLES.length),
     facial: Math.random() < 0.25 ? 1 + Math.floor(Math.random() * 4) : 0,
-    top: Math.floor(Math.random() * TOP_STYLES.length),
+    top: Math.floor(Math.random() * 9), // sem as fantasias
     topColor: pick(CLOTH_COLORS),
     topColor2: pick(["#F2F0EF", "#ECE6DF", "#0A2547", "#1A1A1A"]),
     bottom: Math.floor(Math.random() * BOTTOM_STYLES.length),
