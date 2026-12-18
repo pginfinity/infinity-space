@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect } from "react";
+import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useApp } from "../state/store.ts";
 import { connect, disconnect, sendInfo } from "../net/session.ts";
@@ -21,6 +21,7 @@ export function WorldView() {
   const lens = useApp((s) => s.lens);
   const conn = useApp((s) => s.conn);
   const error = useApp((s) => s.error);
+  const scene = useSceneRecovery();
 
   useEffect(() => {
     connect();
@@ -79,13 +80,96 @@ export function WorldView() {
   }, []);
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-deep">
-      <Suspense fallback={<Splash text={lens === "3d" ? t("loading.world3d") : t("conn.connecting")} />}>
-        {lens === "2d" ? <Lens2D /> : <Lens3D />}
-      </Suspense>
+    <div ref={scene.ref} className="relative h-full w-full overflow-hidden bg-deep">
+      {/* Trocar a chave desmonta a lente e cria um contexto WebGL novo. */}
+      <LensGuard key={scene.gen} onFail={scene.fail}>
+        <Suspense fallback={<Splash text={lens === "3d" ? t("loading.world3d") : t("conn.connecting")} />}>
+          {lens === "2d" ? <Lens2D /> : <Lens3D />}
+        </Suspense>
+      </LensGuard>
+      {scene.lost && <SceneLost state={scene.lost} onRetry={scene.retry} />}
       <Hud />
       <GamesLayer />
       {conn !== "open" && <ConnectionOverlay conn={conn} error={error} />}
+    </div>
+  );
+}
+
+/** Espera antes de refazer a cena, para o navegador liberar a placa de vídeo. */
+const REDO_MS = 1500;
+/** Uma queda por minuto se refaz sozinha; mais que isso, a pessoa decide (evita laço de quedas). */
+const AUTO_EVERY_MS = 60_000;
+
+/**
+ * O navegador às vezes derruba o desenho 3D da aba (perda do contexto WebGL: o PC dormiu, o driver
+ * de vídeo reiniciou, abas demais com 3D). Sem isto a cena fica preta com os nomes por cima.
+ */
+function useSceneRecovery() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [gen, setGen] = useState(0);
+  const [lost, setLost] = useState<"redoing" | "failed" | null>(null);
+  const lastAuto = useRef(-Infinity);
+  const retry = () => {
+    setLost(null);
+    setGen((g) => g + 1);
+  };
+  const retryRef = useRef(retry);
+  retryRef.current = retry;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let timer = 0;
+    // O evento não sobe pela árvore: escuta na fase de captura para pegar o canvas de qualquer lente.
+    const onLost = (e: Event) => {
+      if (!(e.target instanceof HTMLCanvasElement)) return;
+      const now = performance.now();
+      if (now - lastAuto.current < AUTO_EVERY_MS) {
+        setLost("failed");
+        return;
+      }
+      lastAuto.current = now;
+      setLost("redoing");
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => retryRef.current(), REDO_MS);
+    };
+    el.addEventListener("webglcontextlost", onLost, true);
+    return () => {
+      el.removeEventListener("webglcontextlost", onLost, true);
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  return { ref, gen, lost, retry, fail: () => setLost("failed") };
+}
+
+/** Criar o contexto WebGL pode falhar (placa de vídeo ainda fora): mostra o botão em vez de derrubar o app. */
+class LensGuard extends Component<{ onFail: () => void; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch(error: unknown) {
+    console.error("[cena] a lente quebrou:", error);
+    this.props.onFail();
+  }
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+function SceneLost({ state, onRetry }: { state: "redoing" | "failed"; onRetry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className="absolute inset-0 grid place-items-center bg-deep/80" role="status" aria-live="polite" data-scene-lost={state}>
+      <div className="glass flex flex-col items-center gap-3 rounded-2xl px-5 py-4 text-sm">
+        <span>{state === "redoing" ? t("sceneLost.redoing") : t("sceneLost.failed")}</span>
+        {state === "failed" && (
+          <button type="button" onClick={onRetry} className="rounded-full bg-offwhite/10 px-3 py-1 text-xs hover:bg-offwhite/20">
+            {t("sceneLost.retry")}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

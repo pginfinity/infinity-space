@@ -55,6 +55,11 @@
   "loading": {
     "world3d": "Montando o escritório em 3D…"
   },
+  "sceneLost": {
+    "redoing": "A cena 3D caiu. Refazendo…",
+    "failed": "A cena 3D parou de desenhar.",
+    "retry": "Recarregar cena"
+  },
   "tour": {
     "orbi": "Orbi",
     "title": "Primeiros passos",

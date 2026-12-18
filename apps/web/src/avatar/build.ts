@@ -39,7 +39,7 @@ interface Kit {
 }
 
 const kits = new WeakMap<object, Kit>();
-function kitOf(gltf: { scene: THREE.Object3D; animations: THREE.AnimationClip[] }): Kit {
+export function kitOf(gltf: { scene: THREE.Object3D; animations: THREE.AnimationClip[] }): Kit {
   const cached = kits.get(gltf);
   if (cached) return cached;
   const parts = new Map<string, THREE.BufferGeometry[]>();
@@ -191,30 +191,42 @@ function subdivide(g: THREE.BufferGeometry, k: number): THREE.BufferGeometry {
   return r;
 }
 
-/** Normais suaves por posição: ignora a divisão por cor do pacote, que deixaria a cabeça facetada. */
+/**
+ * Normais suaves por posição: ignora a divisão por cor do pacote, que deixaria a cabeça facetada.
+ * Só soma as faces viradas para o mesmo lado do vértice: em peças finas (óculos, aba) a frente e o
+ * verso dividem a posição e se anulariam numa normal zerada, que vira NaN no shader e, com o brilho
+ * do visual Cinema, apaga a tela inteira.
+ */
 function smoothNormals(g: THREE.BufferGeometry): void {
   const pos = g.attributes.position!;
   const nrm = g.attributes.normal!;
   const idx = g.index!.array;
   const key = (k: number) => `${Math.round(pos.getX(k) * 1e4)},${Math.round(pos.getY(k) * 1e4)},${Math.round(pos.getZ(k) * 1e4)}`;
-  const sum = new Map<string, THREE.Vector3>();
+  const faces = new Map<string, THREE.Vector3[]>();
   const [a, b, c, e1, e2] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   for (let t = 0; t < idx.length; t += 3) {
     const [i, j, k] = [idx[t]!, idx[t + 1]!, idx[t + 2]!];
     a.fromBufferAttribute(pos, i);
     b.fromBufferAttribute(pos, j);
     c.fromBufferAttribute(pos, k);
-    const n = e1.subVectors(b, a).cross(e2.subVectors(c, a)); // peso pela área
+    const n = e1.subVectors(b, a).cross(e2.subVectors(c, a)).clone(); // peso pela área
     for (const v of [i, j, k]) {
       const id = key(v);
-      const acc = sum.get(id);
-      if (acc) acc.add(n);
-      else sum.set(id, n.clone());
+      const list = faces.get(id);
+      if (list) list.push(n);
+      else faces.set(id, [n]);
     }
   }
+  const own = new THREE.Vector3();
+  const sum = new THREE.Vector3();
   for (let k = 0; k < pos.count; k++) {
-    const n = sum.get(key(k))!.normalize();
-    nrm.setXYZ(k, n.x, n.y, n.z);
+    own.fromBufferAttribute(nrm, k);
+    sum.set(0, 0, 0);
+    for (const f of faces.get(key(k)) ?? []) if (f.dot(own) > 0) sum.add(f);
+    // Sem face do mesmo lado (ou área zero): fica a normal original do pacote.
+    if (sum.lengthSq() < 1e-12) continue;
+    sum.normalize();
+    nrm.setXYZ(k, sum.x, sum.y, sum.z);
   }
 }
 
